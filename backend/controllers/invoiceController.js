@@ -69,8 +69,8 @@ export const logoForPdf = async (profile, userId) => {
 }
 export const issueSnapshot = async (invoice, req, client) => {
   if (invoice.status === 'draft') return {}
-  const logo = await logoForPdf(req.profile, req.user.id)
-  const { logo_url, ...issuer } = req.profile || {}
+  const logo = await logoForPdf(req.profile, req.profile?.logo_owner_id)
+  const { logo_url, logo_owner_id: _logoOwner, ...issuer } = req.profile || {}
   return {
     client_snapshot: client,
     issuer_snapshot: { ...issuer, logo_base64: logo?.toString('base64') ?? null },
@@ -446,7 +446,7 @@ export const streamInvoicePdf = async (req, res, next) => {
     const issuer = invoice.issuer_snapshot || req.profile
     const logoBuffer = invoice.issuer_snapshot
       ? (issuer.logo_base64 ? Buffer.from(issuer.logo_base64, 'base64') : null)
-      : await logoForPdf(issuer, req.user.id)
+      : await logoForPdf(issuer, issuer?.logo_owner_id)
     const doc = createInvoicePdf({ ...presentInvoice(invoice, req.tenantId), payments }, issuer, logoBuffer)
     res.setHeader('Content-Type', 'application/pdf')
     const safeName = invoice.invoice_number.replace(/[^a-z0-9_-]/gi, '-')

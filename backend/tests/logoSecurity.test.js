@@ -1,5 +1,6 @@
 import { vi as jest } from 'vitest'
 import request from 'supertest'
+import { membershipQuery } from './helpers/membership.js'
 
 import { downloadStoredLogoBuffer, normalizeLogoStoragePath } from '../utils/logoStorage.js'
 
@@ -57,8 +58,8 @@ describe('Sécurité des logos', () => {
         signOut: jest.fn()
       },
       from: jest.fn((table) => {
-        if (table === 'profiles') {
-          return profilesQuery
+        if (table === 'memberships') {
+          return membershipQuery()
         }
 
         return {
@@ -91,7 +92,7 @@ describe('Sécurité des logos', () => {
 
     expect(response.status).toBe(400)
     expect(response.body.message).toContain('stockage sécurisé')
-    expect(profilesQuery.upsert).not.toHaveBeenCalled()
+    expect(supabaseMock.from).not.toHaveBeenCalledWith('tenants')
   })
 
   test('normalizes only private storage paths for the current user', () => {

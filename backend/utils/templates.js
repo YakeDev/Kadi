@@ -102,3 +102,22 @@ export const passwordResetTemplate = ({ resetUrl, companyName }) => ({
     "Si vous n'avez pas fait cette demande, ignorez simplement ce message."
   ].join('\n')
 })
+
+export const invitationTemplate = ({ companyName, email }) => {
+  const link = `${appUrl}/login`
+  return {
+    subject: `Invitation à rejoindre une équipe sur ${appName}`,
+    html: `
+    <div style="${baseStyles}">
+      <div style="${cardStyles}">
+        <h1 style="font-size: 22px;">Vous êtes invité sur ${appName}</h1>
+        <p>L’entreprise <strong>${escapeHtml(companyName)}</strong> vous invite à rejoindre son équipe.</p>
+        <p>Connectez-vous, ou créez un compte, avec l’adresse ${escapeHtml(email)}, puis acceptez l’invitation.</p>
+        <p><a href="${link}" style="${buttonStyles}">Ouvrir ${appName}</a></p>
+        <p style="font-size: 13px; color: #6e6e73;">Invitation valable 14 jours. Si vous ne l’attendiez pas, ignorez ce message.</p>
+      </div>
+    </div>`,
+    text: [`L’entreprise ${companyName} vous invite à rejoindre son équipe sur ${appName}.`,
+      `Connectez-vous avec l’adresse ${email} : ${link}`, 'Invitation valable 14 jours.'].join('\n')
+  }
+}

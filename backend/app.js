@@ -10,6 +10,7 @@ import clientsRouter from './routes/clients.js'
 import productsRouter from './routes/products.js'
 import authRouter from './routes/auth.js'
 import platformRouter from './routes/platform.js'
+import companiesRouter from './routes/companies.js'
 
 dotenv.config()
 
@@ -134,7 +135,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Kadi-Tenant']
 }
 
 app.use(
@@ -160,6 +161,7 @@ app.use('/api/clients', clientsRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/platform', platformRouter)
+app.use('/api/companies', companiesRouter)
 
 // eslint-disable-next-line no-unused-vars
 app.use((error, req, res, next) => {

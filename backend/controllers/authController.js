@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto'
 import { normalizeLogoImage } from '../utils/logoImage.js'
 import { supabase, createAuthClient } from '../models/supabaseClient.js'
 import { isMailConfigured, sendMail } from '../utils/mailer.js'
+import { loadCompany, presentCompany } from '../middleware/requireAuth.js'
 import { emailVerificationTemplate, passwordResetTemplate } from '../utils/templates.js'
 import {
   LOGO_BUCKET,
@@ -136,20 +137,17 @@ const resolveLogoUrlForResponse = async (value, userId) => {
   })
 }
 
-const serializeProfile = async (record = {}, fallbackCompany = '', userId) => ({
-  company: record.company ?? fallbackCompany ?? '',
-  tagline: record.tagline ?? '',
-  logo_url: await resolveLogoUrlForResponse(record.logo_url, userId),
-  manager_name: record.manager_name ?? '',
-  address: record.address ?? '',
-  city: record.city ?? '',
-  state: record.state ?? '',
-  national_id: record.national_id ?? '',
-  rccm: record.rccm ?? '',
-  nif: record.nif ?? '',
-  phone: record.phone ?? '',
-  website: record.website ?? ''
-})
+// The logo is signed within the folder of the member who uploaded it, so every
+// colleague can see it without any change to the storage policies.
+const serializeCompany = async (profile, { tenantId, role } = {}) => {
+  const { logo_owner_id: owner, ...company } = profile
+  return {
+    ...company,
+    logo_url: await resolveLogoUrlForResponse(company.logo_url, owner),
+    tenant_id: tenantId,
+    role
+  }
+}
 
 const dispatchVerificationEmail = async ({ email, companyName }) => {
   if (!isMailConfigured()) return { sent: false, reason: 'transporter_not_configured' }
@@ -233,6 +231,7 @@ const validateProfileInput = ({ company, ...fields }) => {
 
 export const signup = async (req, res, next) => {
   let createdUserId = null
+  let createdTenantId = null
   try {
     const { email, password, company, logo_file: logoFile, logo_filename: logoFilename, ...rest } = req.body
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
@@ -273,20 +272,12 @@ export const signup = async (req, res, next) => {
       sanitizedRest.logo_url = uploadedLogoUrl
     }
 
-    const profilePayload = { email, company, userId: data.user.id }
-    for (const field of PROFILE_OPTIONAL_FIELDS) {
-      if (sanitizedRest[field] !== undefined) {
-        profilePayload[field] = sanitizedRest[field]
-      }
-    }
-
-    const profileData = await createProfileInternal(profilePayload)
+    const companyName = company?.trim() || email.split('@')[0]
+    createdTenantId = await createCompany(data.user.id, email, companyName)
+    const profileData = await saveCompany(createdTenantId, companyUpdate(sanitizedRest, data.user.id))
+    const serializedProfile = await serializeCompany(profileData, { tenantId: createdTenantId, role: 'owner' })
     createdUserId = null
-    const serializedProfile = await serializeProfile(
-      profileData,
-      profileData?.company || company || APP_NAME,
-      data.user.id
-    )
+    createdTenantId = null
     let verificationStatus = { sent: false }
     try {
       verificationStatus = await dispatchVerificationEmail({
@@ -318,6 +309,7 @@ export const signup = async (req, res, next) => {
       message: verificationMessage
     })
   } catch (error) {
+    if (createdTenantId) await supabase.from('tenants').delete().eq('id', createdTenantId)
     if (createdUserId) {
       // Without this the address stays taken by an account that cannot sign in.
       const { error: cleanupError } = await supabase.auth.admin.deleteUser(createdUserId)
@@ -328,79 +320,49 @@ export const signup = async (req, res, next) => {
   }
 }
 
-const createProfileInternal = async ({ email, company, userId, ...rest }) => {
-  if (!userId) {
-    throw Object.assign(new Error('userId requis pour créer le profil'), {
-      status: 400
-    })
-  }
-
-  const {
-    data: { user },
-    error: userError
-  } = await supabase.auth.admin.getUserById(userId)
-
-  if (userError) throw userError
-  if (!user) {
-    throw Object.assign(new Error('Utilisateur Supabase introuvable.'), {
-      status: 404
-    })
-  }
-
-  const companyName = company || user.user_metadata?.company || email.split('@')[0]
-  if (typeof companyName !== 'string' || companyName.length > 160) {
-    throw Object.assign(new Error('Nom d’entreprise invalide (160 caractères max).'), { status: 400 })
-  }
-
-  const profileRecord = {
-    id: userId,
-    email,
-    company: companyName
-  }
-
+const companyUpdate = (fields, userId) => {
+  const update = {}
   for (const field of PROFILE_OPTIONAL_FIELDS) {
-    if (field in rest) {
-      const value = rest[field]
-      if (value != null && (typeof value !== 'string' || value.length > 500)) {
-        throw Object.assign(new Error(`Le champ ${field} est invalide (500 caractères max).`), { status: 400 })
-      }
-      profileRecord[field] = field === 'logo_url'
-        ? normalizeLogoStoragePath(value, userId) : value?.trim() || null
+    if (!(field in fields)) continue
+    const value = fields[field]
+    if (value != null && (typeof value !== 'string' || value.length > 500)) {
+      throw Object.assign(new Error(`Le champ ${field} est invalide (500 caractères max).`), { status: 400 })
     }
+    if (field === 'logo_url') {
+      update.logo_url = normalizeLogoStoragePath(value, userId)
+      update.logo_owner_id = update.logo_url ? userId : null
+    } else update[field] = value?.trim() || null
   }
+  return update
+}
 
+const createCompany = async (userId, email, name) => {
+  const { data, error } = await supabase.rpc('create_kadi_company', { p_user_id: userId, p_email: email, p_name: name })
+  if (error) throw error
+  return data
+}
 
-  const { data: existingProfile, error: lookupError } = await supabase
-    .from('profiles').select('tenant_id').eq('id', userId).maybeSingle()
-  if (lookupError) throw lookupError
+const COMPANY_RETURN = ['name', 'logo_owner_id', ...PROFILE_OPTIONAL_FIELDS].join(', ')
 
-  // Provisioning is explicit and atomic; authentication middleware never creates tenants.
-  // The RPC locks per user and preserves an existing tenant under concurrent calls.
-  let tenantId = existingProfile?.tenant_id
-  if (!tenantId) {
-    const { data, error } = await supabase.rpc('provision_kadi_profile', {
-      p_user_id: userId, p_company: companyName
-    })
-    if (error) throw error
-    tenantId = data
+const saveCompany = async (tenantId, update) => {
+  const { data, error } = await supabase.from('tenants')
+    .update({ ...update, updated_at: new Date().toISOString() })
+    .eq('id', tenantId).select(COMPANY_RETURN).single()
+  if (error) throw error
+  return presentCompany(data)
+}
+
+// A replaced logo is removed. Issued documents keep their own embedded copy.
+const removeReplacedLogo = async (previousPath, previousOwner, nextPath) => {
+  if (!previousPath || previousPath === nextPath) return
+  try {
+    const path = normalizeLogoStoragePath(previousPath, previousOwner)
+    const { data, error } = await supabase.from('tenants').select('id').eq('logo_url', previousPath).limit(1)
+    if (error || data?.length) return
+    await supabase.storage.from(LOGO_BUCKET).remove([path])
+  } catch (failure) {
+    console.warn('[Auth] Ancien logo conservé :', failure.message)
   }
-
-  profileRecord.tenant_id = tenantId
-
-  const profileColumns =
-    'company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif, phone, website'
-
-  const { data: profileData, error: profileError } = await supabase
-    .from('profiles')
-    .update(Object.fromEntries(Object.entries(profileRecord).filter(([key]) => !['id', 'tenant_id'].includes(key))))
-    .eq('id', userId)
-    .eq('tenant_id', tenantId)
-    .select(profileColumns)
-    .single()
-
-  if (profileError) throw profileError
-
-  return profileData
 }
 
 export const login = async (req, res, next) => {
@@ -432,35 +394,29 @@ export const logout = async (req, res, next) => {
   }
 }
 
+// Creates the first company of an account, or updates the active one (owner only).
 export const createProfile = async (req, res, next) => {
   try {
-    const userId = req.user?.id
-    const email = req.user?.email
-    if (!userId || !email) {
-      return res.status(401).json({ message: 'Authentification requise.' })
-    }
+    const { id: userId, email } = req.user
+    if (!email) return res.status(401).json({ message: 'Authentification requise.' })
 
     const { company, ...rest } = req.body || {}
-    const payload = { email, company: company?.trim?.() || undefined, userId }
-    for (const field of PROFILE_OPTIONAL_FIELDS) {
-      if (rest[field] !== undefined) {
-        payload[field] = rest[field]
-      }
+    const name = typeof company === 'string' ? company.trim() : ''
+    validateProfileInput({ company: name, ...rest })
+    const update = companyUpdate(rest, userId)
+    if (name) update.name = name
+
+    const membership = await loadCompany(req)
+    if (membership && membership.role !== 'owner') {
+      return res.status(403).json({ message: 'Seul un propriétaire peut modifier les informations de l’entreprise.' })
     }
+    const tenantId = membership?.tenant_id ??
+      await createCompany(userId, email, name || req.user.user_metadata?.company || email.split('@')[0])
+    const previous = membership?.tenant
+    const saved = Object.keys(update).length ? await saveCompany(tenantId, update) : req.profile
+    if ('logo_url' in update) await removeReplacedLogo(previous?.logo_url, previous?.logo_owner_id, update.logo_url)
 
-    await createProfileInternal(payload)
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(
-        'company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif, phone, website'
-      )
-      .eq('id', userId)
-      .single()
-
-    if (error) throw error
-    const serialized = await serializeProfile(data, payload.company || email, userId)
-    res.status(200).json(serialized)
+    res.status(200).json(await serializeCompany(saved, { tenantId, role: 'owner' }))
   } catch (error) {
     next(error)
   }
@@ -468,42 +424,12 @@ export const createProfile = async (req, res, next) => {
 
 export const getProfile = async (req, res, next) => {
   try {
-    const userId = req.user?.id
-    if (!userId) {
-      return res.status(401).json({ message: 'Authentification requise.' })
+    if (!await loadCompany(req)) {
+      return res.status(403).json({ code: 'profile_missing', message: 'Votre espace entreprise n’est pas encore créé.' })
     }
-
-    const profileColumns =
-      'company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif, phone, website'
-    let response = await supabase
-      .from('profiles')
-      .select(profileColumns)
-      .eq('id', userId)
-      .single()
-    let { data, error } = response
-
-    if (
-      error &&
-      (error.code === 'PGRST105' ||
-        error.code === '42703' ||
-        /column.+does not exist/i.test(error.message))
-    ) {
-      const fallback = await supabase
-        .from('profiles')
-        .select('company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif')
-        .eq('id', userId)
-        .single()
-      data = fallback.data
-      error = fallback.error
-    }
-
-    if (error && error.code !== 'PGRST116') throw error
-
-    const fallbackCompany = req.user?.user_metadata?.company || req.user?.email?.split('@')[0] || ''
-    const serialized = await serializeProfile(data, fallbackCompany, userId)
-
-    res.json(serialized)
+    res.json(await serializeCompany(req.profile, { tenantId: req.tenantId, role: req.role }))
   } catch (error) {
+    if (error.code === 'company_forbidden') return res.status(403).json({ code: error.code, message: error.message })
     next(error)
   }
 }

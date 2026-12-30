@@ -235,14 +235,6 @@ describe('Auth login', () => {
   })
 
   test("signup n'expose jamais de lien de confirmation", async () => {
-    const tenantInsert = {
-      insert: jest.fn().mockReturnThis(),
-      select: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({
-        data: { id: 'tenant-1' },
-        error: null
-      })
-    }
     const profileQuery = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
@@ -252,6 +244,12 @@ describe('Auth login', () => {
         data: { company: 'Acme', tagline: null, logo_url: null },
         error: null
       })
+    }
+    const companyQuery = {
+      update: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({ data: { name: 'Acme' }, error: null })
     }
 
     supabaseMock.auth.admin.createUser = jest.fn().mockResolvedValue({
@@ -278,7 +276,7 @@ describe('Auth login', () => {
     supabaseMock.rpc = jest.fn().mockResolvedValue({ data: 'tenant-1', error: null })
     supabaseMock.from.mockImplementation((table) => {
       if (table === 'profiles') return profileQuery
-      if (table === 'tenants') return tenantInsert
+      if (table === 'tenants') return companyQuery
       return {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),

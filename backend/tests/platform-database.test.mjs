@@ -20,6 +20,7 @@ before(async()=>{
   await db.exec(`insert into auth.users values('${admin}','admin@example.invalid'),('${member}','member@example.invalid');
     insert into tenants(id,name,created_at)values('${a}','A','2026-01-01 21:30'),('${b}','B','2026-01-01 22:30');
     insert into profiles(id,tenant_id,email,created_at)values('${admin}','${a}','admin@example.invalid','2026-01-01 21:30'),('${member}','${b}','member@example.invalid','2026-01-01 22:30');
+    insert into memberships(user_id,tenant_id,role,email)values('${admin}','${a}','owner','admin@example.invalid'),('${member}','${b}','owner','member@example.invalid');
     insert into clients(id,tenant_id,company_name)values('${clientA}','${a}','A'),('${clientB}','${b}','B');
     insert into invoices(tenant_id,client_id,invoice_number,status,issue_date,items,subtotal_amount,total_amount,created_at)
     values('${a}','${clientA}','A-1','draft','2026-01-01','[{"description":"A","quantity":1,"unitPrice":10}]',10,10,'2026-01-01 21:30'),

@@ -9,18 +9,18 @@ import {
   requestPasswordReset,
   changePassword
 } from '../controllers/authController.js'
-import { requireAuth, requireUser } from '../middleware/requireAuth.js'
+import { requireUser } from '../middleware/requireAuth.js'
 import { authRateLimit } from '../middleware/security.js'
 
 const router = Router()
 
 router.post('/signup', authRateLimit, signup)
 router.post('/login', authRateLimit, login)
-router.post('/logout', requireAuth, logout)
+router.post('/logout', requireUser, logout)
 router.post('/profile', requireUser, createProfile)
-router.get('/profile', requireAuth, getProfile)
+router.get('/profile', requireUser, getProfile)
 router.post('/resend-verification', authRateLimit, resendVerificationEmail)
 router.post('/password/forgot', authRateLimit, requestPasswordReset)
-router.post('/password/change', requireAuth, authRateLimit, changePassword)
+router.post('/password/change', requireUser, authRateLimit, changePassword)
 
 export default router

@@ -106,7 +106,7 @@ export const streamQuotePdf = async(req,res,next)=>{
     const quote=await read(req.params.id,req.tenantId)
     if(quote.status==='converted')throw conflict('Ce devis est converti : son téléchargement est désactivé.')
     const client=await clientFor(quote.client_id,req.tenantId)
-    const logo=await logoForPdf(req.profile,req.user.id)
+    const logo=await logoForPdf(req.profile,req.profile.logo_owner_id)
     const latest=await read(quote.id,req.tenantId)
     if(latest.status==='converted' || latest.version!==quote.version)throw conflict('Le devis a changé. Rechargez-le avant de télécharger.')
     const doc=createInvoicePdf({...quote,invoice_number:quote.quote_number,due_date:quote.valid_until,client},req.profile,logo,{kind:'quote'})

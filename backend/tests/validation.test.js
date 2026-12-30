@@ -1,5 +1,6 @@
 import { vi as jest } from 'vitest'
 import request from 'supertest'
+import { membershipQuery } from './helpers/membership.js'
 
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'test-key'
 
@@ -59,8 +60,8 @@ describe('Validation des payloads métier', () => {
         }
       },
       from: jest.fn((table) => {
-        if (table === 'profiles') {
-          return profilesQuery
+        if (table === 'memberships') {
+          return membershipQuery()
         }
         return unexpectedTable(table)
       })
@@ -80,7 +81,7 @@ describe('Validation des payloads métier', () => {
       insert: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(),
       single: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: '000123' }, error: null })
     }
-    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : profilesQuery)
+    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : membershipQuery())
     const response = await request(app).post('/api/clients').set('Authorization', 'Bearer token')
       .send({ company_name: ' Acme ', nif: ' 000123 ', national_id: ' 01-ABC ', rccm: '' })
     expect(response.status).toBe(201)
@@ -92,7 +93,7 @@ describe('Validation des payloads métier', () => {
       update: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(),
       maybeSingle: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: null }, error: null })
     }
-    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : profilesQuery)
+    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : membershipQuery())
     const response = await request(app).patch('/api/clients/client-1').set('Authorization', 'Bearer token').send({ nif: '' })
     expect(response.status).toBe(200)
     expect(clients.update).toHaveBeenCalledWith({ nif: null })

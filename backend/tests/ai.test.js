@@ -1,5 +1,6 @@
 import { vi as jest } from 'vitest'
 import request from 'supertest'
+import { membershipQuery } from './helpers/membership.js'
 
 describe('AI invoice generation', () => {
   let app
@@ -61,8 +62,8 @@ describe('AI invoice generation', () => {
         }
       },
       from: jest.fn((table) => {
-        if (table === 'profiles') {
-          return profilesQuery
+        if (table === 'memberships') {
+          return membershipQuery()
         }
         return {
           select: jest.fn().mockReturnThis(),
