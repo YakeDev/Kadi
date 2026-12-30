@@ -90,7 +90,7 @@ describe('Validation des payloads métier', () => {
   test('clears an identifier with a tenant-scoped update and leaves omitted fields unchanged', async () => {
     const clients = {
       update: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: null }, error: null })
+      maybeSingle: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: null }, error: null })
     }
     supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : profilesQuery)
     const response = await request(app).patch('/api/clients/client-1').set('Authorization', 'Bearer token').send({ nif: '' })
