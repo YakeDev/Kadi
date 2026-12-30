@@ -4,6 +4,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import { navigationLinks } from '../constants/navigation.js'
 import { useAuth } from '../hooks/useAuth.jsx'
 import AppBrand from './AppBrand.jsx'
+import CompanySwitcher from './CompanySwitcher.jsx'
 import NativeTopbar from '../native/NativeTopbar.jsx'
 import { isNativeAndroid } from '../native/platform.js'
 
@@ -117,6 +118,7 @@ const WebTopbar = () => {
                 <Link to='/entreprise' onClick={() => setIsProfileMenuOpen(false)} className='flex min-h-11 items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm text-[var(--text-dark)] hover:bg-[var(--bg-base)]'>
                   <Building2 aria-hidden='true' className='h-4 w-4' />Mon entreprise
                 </Link>
+                <CompanySwitcher onNavigate={() => setIsProfileMenuOpen(false)} />
                 {isSuperAdmin ? <Link to='/administration' onClick={() => setIsProfileMenuOpen(false)} className='flex min-h-11 items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm text-[var(--primary)] hover:bg-[var(--bg-base)]'><ShieldCheck aria-hidden='true' className='h-4 w-4' />Administration Kadi</Link> : null}
                 <button type='button' onClick={handleLogout} className='flex min-h-11 w-full items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm text-[#b42318] hover:bg-red-50'>
                   <LogOut aria-hidden='true' className='h-4 w-4' />Déconnexion

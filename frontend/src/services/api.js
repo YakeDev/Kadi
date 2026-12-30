@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { getAccessToken } from './session.js'
+import { getActiveCompany } from './company.js'
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || ''
 const baseURL = backendUrl ? backendUrl.replace(/\/$/, '') : ''
@@ -28,6 +29,8 @@ api.interceptors.request.use(
       } else if (config.headers?.Authorization) {
         delete config.headers.Authorization
       }
+      const company = getActiveCompany()
+      if (company && config.headers) config.headers['X-Kadi-Tenant'] = company
     } catch (error) {
       console.warn('Impossible de récupérer la session Supabase courante.', error)
     }

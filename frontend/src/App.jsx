@@ -11,12 +11,14 @@ import Catalogue from './pages/Catalogue.jsx'
 import Clients from './pages/Clients.jsx'
 import Company from './pages/Company.jsx'
 import PlatformAdmin from './pages/PlatformAdmin.jsx'
+import Team from './pages/Team.jsx'
+import CompanySetup from './components/CompanySetup.jsx'
 import { useAuth } from './hooks/useAuth.jsx'
 import ShellLayout from './components/ShellLayout.jsx'
 import NativeRuntime from './components/NativeRuntime.jsx'
 
 const ProtectedLayout = ({ children }) => {
-  const { session, isLoading, isPasswordRecovery } = useAuth()
+  const { session, isLoading, isPasswordRecovery, needsCompany, logout } = useAuth()
 
   if (isLoading) {
     return (
@@ -31,6 +33,8 @@ const ProtectedLayout = ({ children }) => {
   if (!session) {
     return <Navigate to='/login' replace />
   }
+
+  if (needsCompany) return <CompanySetup onLogout={logout} />
 
   return <ShellLayout>{children}</ShellLayout>
 }
@@ -86,6 +90,7 @@ const App = () => {
             </ProtectedLayout>
           }
         />
+        <Route path='/equipe' element={<ProtectedLayout><Team /></ProtectedLayout>} />
         <Route
           path='/clients'
           element={

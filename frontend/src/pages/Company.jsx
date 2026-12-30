@@ -251,7 +251,9 @@ const Company = () => {
         subtitle='Ces informations apparaîtront sur vos factures et dans la navigation.'
       />
 
+      {profile?.role && profile.role !== 'owner' ? <p role='status' className='text-sm text-[var(--text-muted)]'>Seul un propriétaire peut modifier ces informations.</p> : null}
       <form onSubmit={handleSubmit} className='space-y-6'>
+        <fieldset className='contents' disabled={Boolean(profile?.role) && profile.role !== 'owner'}>
         <FormSection
           title='Identité visuelle'
           description='Votre logo et votre slogan apparaîtront sur vos factures.'
@@ -379,6 +381,7 @@ const Company = () => {
             {isSaving ? 'Enregistrement…' : 'Enregistrer'}
           </button>
         </div>
+      </fieldset>
       </form>
 
       <FormSection

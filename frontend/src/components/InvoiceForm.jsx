@@ -24,6 +24,7 @@ import InvoiceLineEditor from './InvoiceLineEditor.jsx'
 import InvoiceSummary from './InvoiceSummary.jsx'
 import { useModalFocus } from '../hooks/useModalFocus.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
+import { getActiveCompany } from '../services/company.js'
 import { paymentDateToday } from '../utils/payments.js'
 import './invoice-editor.css'
 import { clearInvoiceDraft, invoiceDraftKey, readInvoiceDraft, writeInvoiceDraft } from '../utils/invoiceDraft.js'
@@ -99,7 +100,7 @@ const InvoiceEditor = ({
   const isQuote = documentType === 'quote'
   const endpoint = isQuote ? '/quotes' : '/invoices'
   const { profile: companyProfile, user } = useAuth()
-  const draftKey = variant === 'page' ? invoiceDraftKey(user?.id, invoice)?.replace('invoice-draft', isQuote ? 'quote-draft' : 'invoice-draft') : null
+  const draftKey = variant === 'page' ? invoiceDraftKey(user?.id && [user.id, getActiveCompany()].filter(Boolean).join(':'), invoice)?.replace('invoice-draft', isQuote ? 'quote-draft' : 'invoice-draft') : null
   const skipDraftSave = useRef(false)
   const [form, setForm] = useState(() => normalizeInvoiceForForm(readInvoiceDraft(draftKey) || invoice, defaultClientId))
   const savedFormSignature = useRef(JSON.stringify(normalizeInvoiceForForm(invoice, defaultClientId)))

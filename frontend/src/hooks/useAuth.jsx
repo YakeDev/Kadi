@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useCallback, u
 import { supabase, resolveCompanyLogo } from '../services/supabase.js'
 import { api } from '../services/api.js'
 import { getCurrentSession } from '../services/session.js'
+import { getActiveCompany, setActiveCompany } from '../services/company.js'
 import { isNativeAndroid } from '../native/platform.js'
 
 const AuthContext = createContext()
@@ -19,6 +20,7 @@ export const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [needsCompany, setNeedsCompany] = useState(false)
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(recoveryLocation)
   const [platformAccess, setPlatformAccess] = useState({ status: 'loading', isSuperAdmin: false })
   const platformGeneration = useRef(0)
@@ -35,6 +37,7 @@ export const AuthProvider = ({ children }) => {
         platformGeneration.current += 1
         setPlatformAccess({ status: newSession?.user ? 'loading' : 'ready', isSuperAdmin: false })
         setProfile(null)
+        setNeedsCompany(false)
       }
       activeUser.current = newSession?.user?.id ?? null
       setSession(newSession)
@@ -58,7 +61,17 @@ export const AuthProvider = ({ children }) => {
   const hydrateProfile = useCallback(async (user) => {
     const request = ++generation.current
     try {
-      const { data } = await api.get('/auth/profile')
+      let response
+      try {
+        response = await api.get('/auth/profile')
+      } catch (error) {
+        // The stored choice may belong to another account or a lost membership.
+        if (error?.response?.data?.code !== 'company_forbidden' || !getActiveCompany()) throw error
+        setActiveCompany(null)
+        response = await api.get('/auth/profile')
+      }
+      const { data } = response
+      if (data?.tenant_id && activeUser.current === user.id) setActiveCompany(data.tenant_id)
       const logo_url = await resolveCompanyLogo(data?.logo_url)
       if (generation.current === request && activeUser.current === user.id) {
         setProfile({ ...emptyProfile, ...data, logo_url })
@@ -66,6 +79,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       if (generation.current === request && activeUser.current === user.id) {
         setProfile(fallbackProfile(user))
+        setNeedsCompany(error?.response?.data?.code === 'profile_missing')
       }
       console.warn('Impossible de récupérer le profil:', error.message)
     }
@@ -127,6 +141,8 @@ export const AuthProvider = ({ children }) => {
     activeUser.current = null
     setSession(null)
     setProfile(null)
+    setNeedsCompany(false)
+    setActiveCompany(null)
     setPlatformAccess({ status: 'ready', isSuperAdmin: false })
     setIsPasswordRecovery(false)
     if (isNativeAndroid()) {
@@ -159,10 +175,10 @@ export const AuthProvider = ({ children }) => {
 
   const value = useMemo(() => ({
     session, user: session?.user ?? null, profile: profile ?? fallbackProfile(session?.user),
-    isLoading, isPasswordRecovery, login, signup, logout, updateProfile,
+    isLoading, isPasswordRecovery, needsCompany, login, signup, logout, updateProfile,
     isSuperAdmin: platformAccess.isSuperAdmin, platformAccessStatus: platformAccess.status, refreshPlatformAccess,
     resendVerificationEmail, requestPasswordReset, resetPassword
-  }), [session, profile, isLoading, isPasswordRecovery, login, signup, logout,
+  }), [session, profile, isLoading, isPasswordRecovery, needsCompany, login, signup, logout,
     updateProfile, resendVerificationEmail, requestPasswordReset, resetPassword, platformAccess, refreshPlatformAccess])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
