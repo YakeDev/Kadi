@@ -127,7 +127,7 @@ const InvoiceCreate = ({ documentType = 'invoice' }) => {
         newClientId={newClientId}
         documentType={documentType}
 				clients={clients}
-				defaultClientId={invoice?.client_id ?? clients[0]?.id}
+				defaultClientId={invoice?.client_id}
 				invoice={invoice}
 				onCreated={handleInvoiceCreated}
 				onUpdated={handleInvoiceUpdated}

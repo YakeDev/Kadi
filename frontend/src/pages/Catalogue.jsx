@@ -307,19 +307,14 @@ const Catalogue = () => {
           </div>
           <div className='flex flex-col gap-2'>
             <label className='label' htmlFor='currency'>Devise</label>
-            <input
+            <select
               id='currency'
               value={form.currency}
-              onChange={(event) =>
-                setForm((prev) => ({
-                  ...prev,
-                  currency: event.target.value.toUpperCase().slice(0, 3)
-                }))
-              }
-              className='input-compact uppercase'
-              placeholder='USD'
-              maxLength={3}
-            />
+              onChange={(event) => setForm((prev) => ({ ...prev, currency: event.target.value }))}
+              className='input'>
+              <option value='USD'>USD</option>
+              <option value='CDF'>CDF</option>
+            </select>
           </div>
         </div>
       </FormSection>

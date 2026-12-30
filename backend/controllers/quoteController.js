@@ -69,6 +69,17 @@ export const updateQuote = async(req,res,next)=>{
     res.json(present(data,req.tenantId))
   }catch(error){next(error)}
 }
+export const deleteQuote = async(req,res,next)=>{
+  try{
+    const existing=await read(req.params.id,req.tenantId)
+    if(existing.status==='converted')throw conflict('Un devis converti est consultable uniquement.')
+    const {data,error}=await supabase.from('quotes').delete()
+      .eq('id',existing.id).eq('tenant_id',req.tenantId).eq('version',existing.version).neq('status','converted').select('id').maybeSingle()
+    if(error)throw error
+    if(!data)throw conflict('Le devis a changé. Rechargez-le avant de le supprimer.')
+    res.status(204).send()
+  }catch(error){next(error)}
+}
 export const convertQuote = async(req,res,next)=>{
   try{
     const input=sanitizeConversion(req.body)

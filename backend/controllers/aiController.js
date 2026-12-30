@@ -17,6 +17,15 @@ const schema = {
   }
 }
 
+// The editor shows a short heading (160 characters) and a detail (500).
+const splitLine = (value) => {
+  const text = String(value ?? '').trim()
+  if (text.length <= 160) return { description: text }
+  const space = text.lastIndexOf(' ', 160)
+  const cut = space > 80 ? space : 160
+  return { title: text.slice(0, cut).trim(), description: text.slice(cut).trim().slice(0, 500) }
+}
+
 export const generateInvoiceFromText = async (req, res, next) => {
   try {
     if (!process.env.OPENAI_API_KEY || process.env.OPENAI_ENABLED === 'false') {
@@ -57,7 +66,7 @@ export const generateInvoiceFromText = async (req, res, next) => {
         due_date: raw.due_date ?? raw.dueDate ?? null, status: 'draft', notes: raw.notes ?? '',
         currency: raw.currency || 'USD',
         items: raw.items.map((item) => ({
-          description: item.description ?? item.name, quantity: item.quantity ?? item.qty,
+          ...splitLine(item.description ?? item.name), quantity: item.quantity ?? item.qty,
           unitPrice: item.unitPrice ?? item.unit_price, currency: item.currency || raw.currency || 'USD'
         }))
       })
