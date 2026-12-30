@@ -9,7 +9,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
 
-const CLIENT_ALLOWED_FIELDS = ['company_name', 'contact_name', 'email', 'phone', 'address', 'nif', 'national_id', 'rccm']
+const CLIENT_ALLOWED_FIELDS = ['client_type', 'company_name', 'contact_name', 'email', 'phone', 'address', 'nif', 'national_id', 'rccm']
 const CLIENT_BLOCKED_FIELDS = ['id', 'tenant_id', 'created_at', 'updated_at']
 
 const INVOICE_ALLOWED_FIELDS = [
@@ -259,6 +259,11 @@ export const sanitizeClientPayload = (body = {}, { partial = false } = {}) => {
     })
   }
 
+  if (hasOwn(payload, 'client_type')) {
+    if (!['person', 'company'].includes(payload.client_type)) throw createValidationError('Type de client invalide.')
+    sanitized.client_type = payload.client_type
+  }
+
   if (hasOwn(payload, 'contact_name')) {
     sanitized.contact_name = normalizeString(payload.contact_name, {
       field: 'contact_name',
@@ -431,7 +436,8 @@ export const sanitizeProductPayload = (body = {}, { partial = false } = {}) => {
 export const generateInvoiceNumber = () => {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '')
   const randomPart = randomBytes(4).toString('hex').toUpperCase()
-  return `FAC-${datePart}-${randomPart}`
+  // Provisional: the database assigns the continuous number at issue time.
+  return `BRO-${datePart}-${randomPart}`
 }
 
 export const sanitizePaymentPayload = (body) => {

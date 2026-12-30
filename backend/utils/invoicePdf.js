@@ -14,19 +14,31 @@ const statuses = {
   sent: ['Émise', '#eff6ff', '#1d4ed8'],
   overdue: ['Échue', '#fef2f2', '#b91c1c'],
   paid: ['Payée', '#ecfdf5', '#047857'],
-  partially_paid: ['Partiellement payée', '#fff4db', '#92400e']
+  partially_paid: ['Partiellement payée', '#fff4db', '#92400e'],
+  cancelled: ['Annulée', '#fef2f2', '#b91c1c'],
+  credit: ['Avoir', '#eff6ff', '#1d4ed8']
 }
 
 export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'invoice' } = {}) => {
   const isQuote = kind === 'quote'
+  const isCredit = kind === 'credit'
+  const isCancelled = !isQuote && Boolean(invoice.cancelled_at)
+  if (isCredit) {
+    // The credit note restates the archived invoice it cancels.
+    invoice = { ...invoice, invoice_number: invoice.credit_note_number, quote_number: null, po_reference: null, due_date: null,
+      issue_date: paymentBusinessDate(new Date(invoice.cancelled_at)), payments: [],
+      notes: `Annule la facture ${invoice.invoice_number} du ${dayjs(invoice.issue_date).format('DD/MM/YYYY')}. Motif : ${invoice.cancel_reason}` }
+  } else if (isCancelled) {
+    invoice = { ...invoice, notes: [`FACTURE ANNULÉE par l’avoir ${invoice.credit_note_number}. Aucun paiement n’est dû.`, invoice.notes].filter(Boolean).join('\n') }
+  }
   const template = ['classic', 'sober', 'minimal'].includes(invoice.pdf_template) ? invoice.pdf_template : 'classic'
   const colors = palettes[template]
   const isClassic = template === 'classic'
   const isMinimal = template === 'minimal'
-  const title = isQuote ? 'DEVIS' : 'FACTURE'
+  const title = isQuote ? 'DEVIS' : isCredit ? 'AVOIR' : 'FACTURE'
   const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true })
-  doc.registerFont('Inter', fileURLToPath(import.meta.resolve('@fontsource/inter/files/inter-latin-400-normal.woff')))
-  doc.registerFont('Inter-Semibold', fileURLToPath(import.meta.resolve('@fontsource/inter/files/inter-latin-600-normal.woff')))
+  doc.registerFont('Inter', fileURLToPath(import.meta.resolve('@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf')))
+  doc.registerFont('Inter-Semibold', fileURLToPath(import.meta.resolve('@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf')))
   const left = 48
   const width = doc.page.width - left * 2
   const right = left + width
@@ -176,7 +188,7 @@ export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'in
     text(title, metaX, 48, metaWidth, 27, true, colors.ink, 'right')
     const [status, statusBackground, statusColor] = isQuote
       ? [invoice.status === 'draft' ? 'Brouillon' : 'Envoyé', '#eff6ff', '#1d4ed8']
-      : statuses[invoice.status] || statuses.sent
+      : isCredit ? statuses.credit : isCancelled ? statuses.cancelled : statuses[invoicePaymentSummary(invoice).is_overdue && invoice.status === 'sent' ? 'overdue' : invoice.status] || statuses.sent
     font(8, true)
     const badgeWidth = doc.widthOfString(status) + 22
     if (!isMinimal) doc.roundedRect(right - badgeWidth, 87, badgeWidth, 22, 5).fill(statusBackground)
@@ -194,10 +206,11 @@ export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'in
 
     if (logo) {
       doc.image(logo, left, y, { fit: [116, 46], align: 'left', valign: 'center' })
-      y += 61
+      y += 52
     }
-    if (!logo) flow(issuer.company || 'Kadi', left, issuerWidth, 16, true)
-    y += 7
+    // The legal name is always printed: a logo does not identify the issuer.
+    flow(issuer.company || 'Kadi', left, issuerWidth, logo ? 10 : 16, true)
+    y += logo ? 2 : 7
     const issuerLines = [issuer.tagline, issuer.manager_name && `Responsable : ${issuer.manager_name}`,
       issuer.address, [issuer.city, issuer.state].filter(Boolean).join(', '), issuer.phone, issuer.website,
       issuer.national_id && `ID. Nat. : ${issuer.national_id}`,
@@ -305,7 +318,7 @@ export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'in
   if (globalDiscountAmount > 0) summaryRows.push([`Remise globale${invoice.discount_type === 'percent' ? ` (${Number(invoice.discount_value)} %)` : ''}`, -globalDiscountAmount])
   if (hasTax && discountAmount > 0) summaryRows.push(['Net avant taxe', Number(invoice.subtotal_amount) - discountAmount])
   if (hasTax) summaryRows.push([`Taxe (${Number(invoice.tax_rate || 0)} %)`, invoice.tax_amount])
-  const showPayments = !isQuote && invoice.status !== 'draft'
+  const showPayments = !isQuote && !isCredit && !isCancelled && invoice.status !== 'draft'
   const settlement = invoicePaymentSummary(invoice)
   const summaryRowGap = isQuote ? 18 : 21
   const summaryHeight = (isQuote ? 68 : 78) + (summaryRows.length ? summaryRows.length * summaryRowGap + (isQuote ? 10 : 15) : 0) + (showPayments ? 74 : 0)

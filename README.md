@@ -1,15 +1,24 @@
 # KADI
 
-Application de facturation multi-entreprise : React/Vite, API Express, Supabase Auth/Postgres/Storage, PDF et préparation optionnelle de brouillons par IA.
+Application de facturation multi-entreprise : React/Vite, API Express, PostgreSQL (avec PostgREST en interne), comptes et fichiers gérés par l’API, PDF et préparation optionnelle de brouillons par IA.
 
 ## Développement
 
-Utiliser Node.js 22 LTS (`.nvmrc`, version minimale 22.13). Les clés service role, SMTP et OpenAI restent exclusivement sur le serveur.
+Utiliser Node.js 22 LTS (`.nvmrc`, version minimale 22.13). Les secrets restent exclusivement sur le serveur.
+
+Démarrer d’abord une base et PostgREST (Docker) :
+
+```bash
+docker run -d --name kadi-db -p 5432:5432 -e POSTGRES_USER=kadi -e POSTGRES_DB=kadi -e POSTGRES_PASSWORD=change-me postgres:16-alpine
+docker run -d --name kadi-rest --network host -e PGRST_DB_URI=postgresql://authenticator:change-me-too@127.0.0.1:5432/kadi \
+  -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET=<POSTGREST_JWT_SECRET> postgrest/postgrest:v12.2.12
+```
 
 ```bash
 cd backend
-cp .env.example .env
+cp .env.example .env   # remplir les deux secrets
 npm ci
+node scripts/migrate.js
 npm run dev
 ```
 
@@ -22,7 +31,7 @@ npm ci
 npm run dev
 ```
 
-Renseigner les valeurs du **projet de test** avant démarrage. `dotenv` charge `backend/.env` ; Vite charge `frontend/.env.local`. Aligner les variables du bucket logo sur les deux services. La préparation IA est facultative et désactivable ; la facturation manuelle ne dépend pas d’une clé IA.
+`dotenv` charge `backend/.env` ; Vite charge `frontend/.env.local`. La préparation IA est facultative et désactivable ; la facturation manuelle ne dépend pas d’une clé IA.
 
 ## Vérifications
 
@@ -37,19 +46,22 @@ npm --prefix backend audit --omit=dev --audit-level=moderate
 npm --prefix frontend audit --omit=dev --audit-level=moderate
 ```
 
-Les tests backend combinent Vitest, des requêtes HTTP de test, le vrai SDK Supabase sur un transport simulé, PostgreSQL local via PGlite et l’analyse des PDF produits. Ils n’utilisent aucune donnée ni clé de production. Les tests frontend couvrent sessions, récupération du mot de passe, logos privés et devise. GitHub Actions exécute ces contrôles sans secrets de production.
+Les tests backend combinent Vitest, des requêtes HTTP de test, PostgreSQL local via PGlite et l’analyse des PDF produits. Ils n’utilisent aucune donnée ni clé de production. Les tests frontend couvrent sessions, récupération du mot de passe, logos privés et devise. GitHub Actions exécute ces contrôles sans secrets de production.
 
-## Règles métier
+## Ce que fait l’application
 
-- Une facture utilise USD ou CDF, sans conversion automatique. Le tableau de bord filtre explicitement la devise. Un changement de devise dans l’éditeur remet les prix à zéro.
-- Prix à deux décimales et quantités à trois décimales maximum ; arrondi de chaque ligne au centime, puis somme. Prix unitaire ≤ 1 milliard, quantité ≤ 1 million, facture ≤ 1 000 milliards, 100 lignes maximum. Ce modèle ne gère ni taxes ni taux de change.
-- Un brouillon est modifiable et supprimable. Après émission, ses montants, lignes, coordonnées et logo sont archivés et verrouillés. Les statuts « envoyée/en retard → payée » restent possibles ; une facture payée ne revient pas en brouillon. La création d’avoirs et un journal comptable complet restent à développer.
-- Les comptes browser ne peuvent pas écrire directement dans les tables métier ; l’API applique les validations et l’isolation de l’entreprise. Les logos suivent des politiques Storage distinctes.
+- **Plusieurs entreprises par compte**, avec les rôles propriétaire, gestionnaire et lecture seule, et des invitations par email. Particuliers, indépendants et entreprises peuvent émettre ; un client peut être une personne.
+- **Devis et factures** en USD ou CDF, sans conversion. Taxe et remises facultatives, calculées en centimes côté serveur.
+- **Numérotation continue** par entreprise et par année (`FAC-2026-0001`, `DEV-…`, `AV-…`), attribuée à l’émission.
+- **Document émis immuable** : coordonnées et logo archivés. Une erreur se corrige par un avoir, jamais par suppression.
+- **Versements** dans un journal (annulation motivée, reçu PDF), envoi et rappel par email, exports et imports CSV.
+
+Les documents produits **ne sont pas des factures normalisées DGI** : aucune homologation n’a été obtenue.
+
+## Isolation
+
+Le navigateur n’écrit jamais dans les tables métier. L’API vérifie à chaque requête l’appartenance à l’entreprise demandée (en-tête `X-Kadi-Tenant`) et le rôle ; la base applique en plus la sécurité par ligne.
 
 ## Mise en service
 
-Lire [SUPABASE.md](SUPABASE.md) et [docs/production-readiness.md](docs/production-readiness.md) avant déploiement. La version du serveur de cette branche nécessite la migration SQL **avant** son démarrage. Les anciens documents émis sans archive fiable ne sont pas réinventés à partir des données actuelles.
-
-Frontend Vercel : répertoire racine `frontend`, commande `npm run build`, sortie `dist`, Node 22.x. API Render : répertoire `backend`, installation `npm ci --omit=dev`, démarrage `npm start`, Node 22. Configurer `ALLOWED_ORIGINS` et le proxy réel ; éviter de connecter les aperçus à une base de production pour les essais de création/modification.
-
-Tailwind 4 cible des navigateurs modernes ; vérifier les appareils mobiles réellement utilisés avant ouverture. Les routes SPA, notamment `/reset-password`, sont réécrites vers `index.html` dans la configuration Vercel du frontend.
+Suivre [DEPLOYMENT.md](DEPLOYMENT.md). Les migrations s’appliquent au démarrage de l’API. Voir aussi [ARCHITECTURE.md](ARCHITECTURE.md), [API.md](API.md), [docs/VPS.md](docs/VPS.md) et [ROADMAP.md](ROADMAP.md).

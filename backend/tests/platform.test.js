@@ -7,7 +7,7 @@ beforeEach(async()=>{
   user={id:'session-user',email_confirmed_at:'2026-01-01',user_metadata:{is_super_admin:true,platform_role:'super_admin'}}
   const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),maybeSingle:vi.fn(async()=>({data:{tenant_id:'tenant-one',company:'A'},error:null}))}
   database={auth:{getUser:vi.fn(async()=>({data:{user},error:null}))},from:vi.fn(()=>query),rpc:vi.fn(async name=>({data:name==='kadi_platform_admin_status'?allowed:name==='kadi_platform_session'?{is_super_admin:allowed}:{totals:{companies:7},daily:[]},error:null}))}
-  vi.doMock('../models/supabaseClient.js',()=>({supabase:database,createAuthClient:()=>database}))
+  vi.doMock('../models/platform.js',()=>({db:database,createAuthClient:()=>database}))
   app=(await import('../app.js')).default
 })
 test('anonymous and ordinary accounts cannot access global statistics, even with forged metadata',async()=>{

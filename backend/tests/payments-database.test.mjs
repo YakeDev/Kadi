@@ -22,8 +22,8 @@ before(async () => {
       'select nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid';
     grant usage on schema auth, public to anon, authenticated, service_role;
     grant execute on function auth.uid() to anon, authenticated;`)
-  const paths = (await readdir(new URL('../../supabase/migrations/', import.meta.url))).sort()
-  const sql = (path) => readFile(new URL(`../../supabase/migrations/${path}`, import.meta.url), 'utf8')
+  const paths = (await readdir(new URL('../../database/migrations/', import.meta.url))).sort()
+  const sql = (path) => readFile(new URL(`../../database/migrations/${path}`, import.meta.url), 'utf8')
   await db.exec(await sql(paths[0]))
   await db.exec(`insert into auth.users values ('${uid1}', 'one@example.invalid'), ('${uid2}', 'two@example.invalid');
     insert into tenants(id,name) values ('${t1}', 'One'), ('${t2}', 'Two');

@@ -70,6 +70,8 @@ test('an AI draft that changes currency also resets the previous fixed document 
   mocks.post.mockResolvedValueOnce({ data: { currency: 'CDF', items: [{ description: 'Article CDF', quantity: 1, unitPrice: 1000 }] } })
   fireEvent.change(screen.getByLabelText('Décrire la facture (facultatif)'), { target: { value: 'Une prestation en CDF' } })
   fireEvent.click(screen.getByRole('button', { name: 'Générer via IA' }))
+  expect(mocks.post).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Remplacer par le brouillon IA' }))
   expect(await screen.findByLabelText('Remise globale (CDF)')).toHaveValue(0)
   expect(screen.getByLabelText('Prix unitaire (CDF)')).toHaveValue(1000)
 })

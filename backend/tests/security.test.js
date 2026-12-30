@@ -36,8 +36,8 @@ describe('Backend security hardening', () => {
       }))
     }
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 
@@ -72,8 +72,8 @@ describe('Backend security hardening', () => {
     process.env.NODE_ENV = 'production'
     process.env.ALLOWED_ORIGINS = ''
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 

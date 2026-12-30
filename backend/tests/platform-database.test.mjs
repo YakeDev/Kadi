@@ -12,14 +12,15 @@ before(async()=>{
     create schema auth;create table auth.users(id uuid primary key,email text);
     create function auth.uid() returns uuid language sql stable as 'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
     grant usage on schema auth,public to anon,authenticated,service_role;grant execute on function auth.uid() to anon,authenticated;`)
-  const paths=(await readdir(new URL('../../supabase/migrations/',import.meta.url))).sort()
+  const paths=(await readdir(new URL('../../database/migrations/',import.meta.url))).sort()
   for(const [index,path] of paths.entries()){
-    await db.exec(await readFile(new URL(`../../supabase/migrations/${path}`,import.meta.url),'utf8'))
+    await db.exec(await readFile(new URL(`../../database/migrations/${path}`,import.meta.url),'utf8'))
     if(index===0) await db.exec('alter table invoices add column tax_rate numeric default 0;alter table invoices add column tax_amount numeric default 0;')
   }
   await db.exec(`insert into auth.users values('${admin}','admin@example.invalid'),('${member}','member@example.invalid');
     insert into tenants(id,name,created_at)values('${a}','A','2026-01-01 21:30'),('${b}','B','2026-01-01 22:30');
     insert into profiles(id,tenant_id,email,created_at)values('${admin}','${a}','admin@example.invalid','2026-01-01 21:30'),('${member}','${b}','member@example.invalid','2026-01-01 22:30');
+    insert into memberships(user_id,tenant_id,role,email)values('${admin}','${a}','owner','admin@example.invalid'),('${member}','${b}','owner','member@example.invalid');
     insert into clients(id,tenant_id,company_name)values('${clientA}','${a}','A'),('${clientB}','${b}','B');
     insert into invoices(tenant_id,client_id,invoice_number,status,issue_date,items,subtotal_amount,total_amount,created_at)
     values('${a}','${clientA}','A-1','draft','2026-01-01','[{"description":"A","quantity":1,"unitPrice":10}]',10,10,'2026-01-01 21:30'),

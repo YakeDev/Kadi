@@ -1,22 +1,30 @@
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import Login from './pages/Login.jsx'
-import ResetPassword from './pages/ResetPassword.jsx'
-import Dashboard from './pages/Dashboard.jsx'
-import Facture from './pages/Facture.jsx'
-import InvoiceCreate from './pages/InvoiceCreate.jsx'
-import Quotes from './pages/Quotes.jsx'
-import QuoteDetail from './pages/QuoteDetail.jsx'
-import Catalogue from './pages/Catalogue.jsx'
-import Clients from './pages/Clients.jsx'
-import Company from './pages/Company.jsx'
-import PlatformAdmin from './pages/PlatformAdmin.jsx'
+import CompanySetup from './components/CompanySetup.jsx'
 import { useAuth } from './hooks/useAuth.jsx'
 import ShellLayout from './components/ShellLayout.jsx'
 import NativeRuntime from './components/NativeRuntime.jsx'
 
+const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'))
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'))
+const Facture = lazy(() => import('./pages/Facture.jsx'))
+const InvoiceCreate = lazy(() => import('./pages/InvoiceCreate.jsx'))
+const Quotes = lazy(() => import('./pages/Quotes.jsx'))
+const QuoteDetail = lazy(() => import('./pages/QuoteDetail.jsx'))
+const Catalogue = lazy(() => import('./pages/Catalogue.jsx'))
+const Clients = lazy(() => import('./pages/Clients.jsx'))
+const Company = lazy(() => import('./pages/Company.jsx'))
+const PlatformAdmin = lazy(() => import('./pages/PlatformAdmin.jsx'))
+const Team = lazy(() => import('./pages/Team.jsx'))
+const DataPage = lazy(() => import('./pages/DataPage.jsx'))
+const Help = lazy(() => import('./pages/Help.jsx'))
+
+const Loading = () => <p className='p-6 text-center text-[var(--text-muted)]'>Chargement en cours…</p>
+
 const ProtectedLayout = ({ children }) => {
-  const { session, isLoading, isPasswordRecovery } = useAuth()
+  const { session, isLoading, isPasswordRecovery, needsCompany, logout } = useAuth()
 
   if (isLoading) {
     return (
@@ -32,7 +40,9 @@ const ProtectedLayout = ({ children }) => {
     return <Navigate to='/login' replace />
   }
 
-  return <ShellLayout>{children}</ShellLayout>
+  if (needsCompany) return <CompanySetup onLogout={logout} />
+
+  return <ShellLayout><Suspense fallback={<Loading />}>{children}</Suspense></ShellLayout>
 }
 
 const App = () => {
@@ -41,7 +51,7 @@ const App = () => {
       <NativeRuntime />
       <Routes>
         <Route path='/login' element={<Login />} />
-        <Route path='/reset-password' element={<ResetPassword />} />
+        <Route path='/reset-password' element={<Suspense fallback={<Loading />}><ResetPassword /></Suspense>} />
         <Route path='/administration' element={<ProtectedLayout><PlatformAdmin /></ProtectedLayout>} />
         <Route path='/devis' element={<ProtectedLayout><Quotes /></ProtectedLayout>} />
         <Route path='/devis/nouveau' element={<ProtectedLayout><InvoiceCreate documentType='quote' /></ProtectedLayout>} />
@@ -86,6 +96,9 @@ const App = () => {
             </ProtectedLayout>
           }
         />
+        <Route path='/donnees' element={<ProtectedLayout><DataPage /></ProtectedLayout>} />
+        <Route path='/aide' element={<ProtectedLayout><Help /></ProtectedLayout>} />
+        <Route path='/equipe' element={<ProtectedLayout><Team /></ProtectedLayout>} />
         <Route
           path='/clients'
           element={

@@ -1,7 +1,9 @@
 import { randomBytes } from 'crypto'
 import { normalizeLogoImage } from '../utils/logoImage.js'
-import { supabase, createAuthClient } from '../models/supabaseClient.js'
+import { refreshSession, resetPassword, verifyEmail } from '../services/auth.js'
+import { db, createAuthClient } from '../models/platform.js'
 import { isMailConfigured, sendMail } from '../utils/mailer.js'
+import { loadCompany, presentCompany } from '../middleware/requireAuth.js'
 import { emailVerificationTemplate, passwordResetTemplate } from '../utils/templates.js'
 import {
   LOGO_BUCKET,
@@ -102,20 +104,15 @@ const decodeBase64Logo = (value, fallbackExtension = '') => {
   }
 }
 
-const uploadLogoForUser = async (userId, base64Content, originalFilename = '') => {
-  const hasExtension = originalFilename.includes('.')
-  const filenameWithoutExt = hasExtension ? originalFilename.replace(/\.[^/.]+$/, '') : originalFilename
-  const providedExtension = hasExtension ? originalFilename.split('.').pop() : ''
-  const safeName = sanitizePathSegment(filenameWithoutExt) || 'logo'
-  const decoded = decodeBase64Logo(base64Content, providedExtension)
-  const buffer = await normalizeLogoImage(decoded.buffer)
+const uploadLogoForUser = async (userId, buffer, originalFilename = '') => {
+  const safeName = sanitizePathSegment(originalFilename.replace(/\.[^/.]+$/, '')) || 'logo'
   const mimeType = 'image/png'
   const extension = 'png'
 
   const uniqueSuffix = `${Date.now()}-${randomBytes(4).toString('hex')}`
   const filePath = `${sanitizePathSegment(userId)}/${safeName}-${uniqueSuffix}.${extension}`
 
-  const { error: uploadError } = await supabase.storage
+  const { error: uploadError } = await db.storage
     .from(LOGO_BUCKET)
     .upload(filePath, buffer, {
       cacheControl: '3600',
@@ -134,32 +131,29 @@ const uploadLogoForUser = async (userId, base64Content, originalFilename = '') =
 }
 
 const resolveLogoUrlForResponse = async (value, userId) => {
-  return resolveStoredLogoUrl(supabase, value, {
+  return resolveStoredLogoUrl(db, value, {
     userId,
     signedUrlTtl: 60 * 60 * 24,
     logPrefix: '[Auth]'
   })
 }
 
-const serializeProfile = async (record = {}, fallbackCompany = '', userId) => ({
-  company: record.company ?? fallbackCompany ?? '',
-  tagline: record.tagline ?? '',
-  logo_url: await resolveLogoUrlForResponse(record.logo_url, userId),
-  manager_name: record.manager_name ?? '',
-  address: record.address ?? '',
-  city: record.city ?? '',
-  state: record.state ?? '',
-  national_id: record.national_id ?? '',
-  rccm: record.rccm ?? '',
-  nif: record.nif ?? '',
-  phone: record.phone ?? '',
-  website: record.website ?? ''
-})
+// The logo is signed within the folder of the member who uploaded it, so every
+// colleague can see it without any change to the storage policies.
+const serializeCompany = async (profile, { tenantId, role } = {}) => {
+  const { logo_owner_id: owner, ...company } = profile
+  return {
+    ...company,
+    logo_url: await resolveLogoUrlForResponse(company.logo_url, owner),
+    tenant_id: tenantId,
+    role
+  }
+}
 
 const dispatchVerificationEmail = async ({ email, companyName }) => {
   if (!isMailConfigured()) return { sent: false, reason: 'transporter_not_configured' }
 
-  const { data, error } = await supabase.auth.admin.generateLink({
+  const { data, error } = await db.auth.admin.generateLink({
     // The user already exists: 'signup' links create users and can fail with 422.
     // A one-time magic link verifies email ownership and starts a session.
     type: 'magiclink',
@@ -193,7 +187,7 @@ const dispatchVerificationEmail = async ({ email, companyName }) => {
 }
 
 const dispatchPasswordResetEmail = async ({ email, companyName }) => {
-  const { data, error } = await supabase.auth.admin.generateLink({
+  const { data, error } = await db.auth.admin.generateLink({
     type: 'recovery',
     email,
     options: {
@@ -224,7 +218,21 @@ const dispatchPasswordResetEmail = async ({ email, companyName }) => {
   return { sent: Boolean(result?.sent), resetUrl, mailer: result }
 }
 
+const validateProfileInput = ({ company, ...fields }) => {
+  if (company != null && (typeof company !== 'string' || company.length > 160)) {
+    throw Object.assign(new Error('Nom d’entreprise invalide (160 caractères max).'), { status: 400 })
+  }
+  for (const field of PROFILE_OPTIONAL_FIELDS) {
+    const value = fields[field]
+    if (field !== 'logo_url' && value != null && (typeof value !== 'string' || value.length > 500)) {
+      throw Object.assign(new Error(`Le champ ${field} est invalide (500 caractères max).`), { status: 400 })
+    }
+  }
+}
+
 export const signup = async (req, res, next) => {
+  let createdUserId = null
+  let createdTenantId = null
   try {
     const { email, password, company, logo_file: logoFile, logo_filename: logoFilename, ...rest } = req.body
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
@@ -232,7 +240,12 @@ export const signup = async (req, res, next) => {
       return res.status(400).json({ message: 'Email valide et mot de passe de 8 à 128 caractères requis.' })
     }
 
-    const { data, error } = await supabase.auth.admin.createUser({
+    validateProfileInput({ company, ...rest })
+    const logoBytes = logoFile
+      ? await normalizeLogoImage(decodeBase64Logo(logoFile, String(logoFilename || '').split('.').pop()).buffer)
+      : null
+
+    const { data, error } = await db.auth.admin.createUser({
       email,
       password,
       email_confirm: false,
@@ -246,6 +259,8 @@ export const signup = async (req, res, next) => {
       throw error
     }
 
+    createdUserId = data.user.id
+
     const sanitizedRest = {}
     for (const [key, value] of Object.entries(rest)) {
       if (value === undefined) continue
@@ -253,24 +268,17 @@ export const signup = async (req, res, next) => {
     }
 
     let uploadedLogoUrl = null
-    if (logoFile) {
-      uploadedLogoUrl = await uploadLogoForUser(data.user.id, logoFile, logoFilename || 'logo.png')
+    if (logoBytes) {
+      uploadedLogoUrl = await uploadLogoForUser(data.user.id, logoBytes, logoFilename || 'logo.png')
       sanitizedRest.logo_url = uploadedLogoUrl
     }
 
-    const profilePayload = { email, company, userId: data.user.id }
-    for (const field of PROFILE_OPTIONAL_FIELDS) {
-      if (sanitizedRest[field] !== undefined) {
-        profilePayload[field] = sanitizedRest[field]
-      }
-    }
-
-    const profileData = await createProfileInternal(profilePayload)
-    const serializedProfile = await serializeProfile(
-      profileData,
-      profileData?.company || company || APP_NAME,
-      data.user.id
-    )
+    const companyName = company?.trim() || email.split('@')[0]
+    createdTenantId = await createCompany(data.user.id, email, companyName)
+    const profileData = await saveCompany(createdTenantId, companyUpdate(sanitizedRest, data.user.id))
+    const serializedProfile = await serializeCompany(profileData, { tenantId: createdTenantId, role: 'owner' })
+    createdUserId = null
+    createdTenantId = null
     let verificationStatus = { sent: false }
     try {
       verificationStatus = await dispatchVerificationEmail({
@@ -302,83 +310,117 @@ export const signup = async (req, res, next) => {
       message: verificationMessage
     })
   } catch (error) {
+    if (createdTenantId) await db.from('tenants').delete().eq('id', createdTenantId)
+    if (createdUserId) {
+      // Without this the address stays taken by an account that cannot sign in.
+      const { error: cleanupError } = await db.auth.admin.deleteUser(createdUserId)
+        .catch((failure) => ({ error: failure }))
+      if (cleanupError) console.error('[Auth] Compte incomplet à supprimer', createdUserId, cleanupError.message)
+    }
     next(error)
   }
 }
 
-const createProfileInternal = async ({ email, company, userId, ...rest }) => {
-  if (!userId) {
-    throw Object.assign(new Error('userId requis pour créer le profil'), {
-      status: 400
-    })
-  }
+const ACCOUNT_TYPES = ['individual', 'freelance', 'company']
 
-  const {
-    data: { user },
-    error: userError
-  } = await supabase.auth.admin.getUserById(userId)
-
-  if (userError) throw userError
-  if (!user) {
-    throw Object.assign(new Error('Utilisateur Supabase introuvable.'), {
-      status: 404
-    })
-  }
-
-  const companyName = company || user.user_metadata?.company || email.split('@')[0]
-  if (typeof companyName !== 'string' || companyName.length > 160) {
-    throw Object.assign(new Error('Nom d’entreprise invalide (160 caractères max).'), { status: 400 })
-  }
-
-  const profileRecord = {
-    id: userId,
-    email,
-    company: companyName
-  }
-
-  for (const field of PROFILE_OPTIONAL_FIELDS) {
-    if (field in rest) {
-      const value = rest[field]
-      if (value != null && (typeof value !== 'string' || value.length > 500)) {
-        throw Object.assign(new Error(`Le champ ${field} est invalide (500 caractères max).`), { status: 400 })
-      }
-      profileRecord[field] = field === 'logo_url'
-        ? normalizeLogoStoragePath(value, userId) : value?.trim() || null
+const companyUpdate = (fields, userId) => {
+  const update = {}
+  if (fields.account_type != null) {
+    if (!ACCOUNT_TYPES.includes(fields.account_type)) {
+      throw Object.assign(new Error('Type de compte invalide.'), { status: 400 })
     }
+    update.account_type = fields.account_type
   }
-
-
-  const { data: existingProfile, error: lookupError } = await supabase
-    .from('profiles').select('tenant_id').eq('id', userId).maybeSingle()
-  if (lookupError) throw lookupError
-
-  // Provisioning is explicit and atomic; authentication middleware never creates tenants.
-  // The RPC locks per user and preserves an existing tenant under concurrent calls.
-  let tenantId = existingProfile?.tenant_id
-  if (!tenantId) {
-    const { data, error } = await supabase.rpc('provision_kadi_profile', {
-      p_user_id: userId, p_company: companyName
-    })
-    if (error) throw error
-    tenantId = data
+  for (const field of PROFILE_OPTIONAL_FIELDS) {
+    if (!(field in fields)) continue
+    const value = fields[field]
+    if (value != null && (typeof value !== 'string' || value.length > 500)) {
+      throw Object.assign(new Error(`Le champ ${field} est invalide (500 caractères max).`), { status: 400 })
+    }
+    if (field === 'logo_url') {
+      update.logo_url = normalizeLogoStoragePath(value, userId)
+      update.logo_owner_id = update.logo_url ? userId : null
+    } else update[field] = value?.trim() || null
   }
+  return update
+}
 
-  profileRecord.tenant_id = tenantId
+const createCompany = async (userId, email, name) => {
+  const { data, error } = await db.rpc('create_kadi_company', { p_user_id: userId, p_email: email, p_name: name })
+  if (error) throw error
+  return data
+}
 
-  const profileColumns =
-    'company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif, phone, website'
+const COMPANY_RETURN = ['name', 'logo_owner_id', 'account_type', ...PROFILE_OPTIONAL_FIELDS].join(', ')
 
-  const { data: profileData, error: profileError } = await supabase
-    .from('profiles')
-    .update(Object.fromEntries(Object.entries(profileRecord).filter(([key]) => !['id', 'tenant_id'].includes(key))))
-    .eq('id', userId)
-    .eq('tenant_id', tenantId)
-    .select(profileColumns)
-    .single()
+const saveCompany = async (tenantId, update) => {
+  const { data, error } = await db.from('tenants')
+    .update({ ...update, updated_at: new Date().toISOString() })
+    .eq('id', tenantId).select(COMPANY_RETURN).single()
+  if (error) throw error
+  return presentCompany(data)
+}
 
-  if (profileError) throw profileError
+// A replaced logo is removed. Issued documents keep their own embedded copy.
+const removeReplacedLogo = async (previousPath, previousOwner, nextPath) => {
+  if (!previousPath || previousPath === nextPath) return
+  try {
+    const path = normalizeLogoStoragePath(previousPath, previousOwner)
+    const { data, error } = await db.from('tenants').select('id').eq('logo_url', previousPath).limit(1)
+    if (error || data?.length) return
+    await db.storage.from(LOGO_BUCKET).remove([path])
+  } catch (failure) {
+    console.warn('[Auth] Ancien logo conservé :', failure.message)
+  }
+}
 
-  return profileData
+// The browser uploads through the API; the image is re-encoded before it is kept.
+export const uploadLogo = async (req, res, next) => {
+  try {
+    const { data, filename } = req.body || {}
+    const extension = String(filename || '').split('.').pop()
+    const bytes = await normalizeLogoImage(decodeBase64Logo(data, extension).buffer)
+    const storagePath = await uploadLogoForUser(req.user.id, bytes, filename || 'logo.png')
+    res.status(201).json({ storagePath, previewUrl: await resolveLogoUrlForResponse(storagePath, req.user.id) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const refresh = async (req, res, next) => {
+  try {
+    const token = req.body?.refresh_token
+    const session = typeof token === 'string' && token.length <= 200 ? await refreshSession(token) : null
+    if (!session) return res.status(401).json({ message: 'Session expirée. Reconnectez-vous.' })
+    res.json({ session })
+  } catch (error) {
+    next(error)
+  }
+}
+
+const INVALID_LINK = 'Ce lien n’est plus valide. Demandez-en un nouveau.'
+
+export const verifyAccount = async (req, res, next) => {
+  try {
+    const session = typeof req.body?.token === 'string' ? await verifyEmail(req.body.token) : null
+    if (!session) return res.status(400).json({ message: INVALID_LINK })
+    res.json({ session })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const completePasswordReset = async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {}
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      return res.status(400).json({ message: 'Le mot de passe doit contenir de 8 à 128 caractères.' })
+    }
+    if (typeof token !== 'string' || !await resetPassword(token, password)) return res.status(400).json({ message: INVALID_LINK })
+    res.json({ message: 'Mot de passe mis à jour.' })
+  } catch (error) {
+    next(error)
+  }
 }
 
 export const login = async (req, res, next) => {
@@ -402,7 +444,7 @@ export const login = async (req, res, next) => {
 
 export const logout = async (req, res, next) => {
   try {
-    const { error } = await supabase.auth.admin.signOut(req.accessToken, 'local')
+    const { error } = await db.auth.admin.signOut(req.accessToken, 'local')
     if (error) throw error
     res.status(204).send()
   } catch (error) {
@@ -410,35 +452,29 @@ export const logout = async (req, res, next) => {
   }
 }
 
+// Creates the first company of an account, or updates the active one (owner only).
 export const createProfile = async (req, res, next) => {
   try {
-    const userId = req.user?.id
-    const email = req.user?.email
-    if (!userId || !email) {
-      return res.status(401).json({ message: 'Authentification requise.' })
-    }
+    const { id: userId, email } = req.user
+    if (!email) return res.status(401).json({ message: 'Authentification requise.' })
 
     const { company, ...rest } = req.body || {}
-    const payload = { email, company: company?.trim?.() || undefined, userId }
-    for (const field of PROFILE_OPTIONAL_FIELDS) {
-      if (rest[field] !== undefined) {
-        payload[field] = rest[field]
-      }
+    const name = typeof company === 'string' ? company.trim() : ''
+    validateProfileInput({ company: name, ...rest })
+    const update = companyUpdate(rest, userId)
+    if (name) update.name = name
+
+    const membership = await loadCompany(req)
+    if (membership && membership.role !== 'owner') {
+      return res.status(403).json({ message: 'Seul un propriétaire peut modifier les informations de l’entreprise.' })
     }
+    const tenantId = membership?.tenant_id ??
+      await createCompany(userId, email, name || req.user.user_metadata?.company || email.split('@')[0])
+    const previous = membership?.tenant
+    const saved = Object.keys(update).length ? await saveCompany(tenantId, update) : req.profile
+    if ('logo_url' in update) await removeReplacedLogo(previous?.logo_url, previous?.logo_owner_id, update.logo_url)
 
-    await createProfileInternal(payload)
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(
-        'company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif, phone, website'
-      )
-      .eq('id', userId)
-      .single()
-
-    if (error) throw error
-    const serialized = await serializeProfile(data, payload.company || email, userId)
-    res.status(200).json(serialized)
+    res.status(200).json(await serializeCompany(saved, { tenantId, role: 'owner' }))
   } catch (error) {
     next(error)
   }
@@ -446,125 +482,43 @@ export const createProfile = async (req, res, next) => {
 
 export const getProfile = async (req, res, next) => {
   try {
-    const userId = req.user?.id
-    if (!userId) {
-      return res.status(401).json({ message: 'Authentification requise.' })
+    if (!await loadCompany(req)) {
+      return res.status(403).json({ code: 'profile_missing', message: 'Votre espace entreprise n’est pas encore créé.' })
     }
-
-    const profileColumns =
-      'company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif, phone, website'
-    let response = await supabase
-      .from('profiles')
-      .select(profileColumns)
-      .eq('id', userId)
-      .single()
-    let { data, error } = response
-
-    if (
-      error &&
-      (error.code === 'PGRST105' ||
-        error.code === '42703' ||
-        /column.+does not exist/i.test(error.message))
-    ) {
-      const fallback = await supabase
-        .from('profiles')
-        .select('company, tagline, logo_url, manager_name, address, city, state, national_id, rccm, nif')
-        .eq('id', userId)
-        .single()
-      data = fallback.data
-      error = fallback.error
-    }
-
-    if (error && error.code !== 'PGRST116') throw error
-
-    const fallbackCompany = req.user?.user_metadata?.company || req.user?.email?.split('@')[0] || ''
-    const serialized = await serializeProfile(data, fallbackCompany, userId)
-
-    res.json(serialized)
+    res.json(await serializeCompany(req.profile, { tenantId: req.tenantId, role: req.role }))
   } catch (error) {
+    if (error.code === 'company_forbidden') return res.status(403).json({ code: error.code, message: error.message })
     next(error)
   }
 }
 
-export const resendVerificationEmail = async (req, res, next) => {
+const MAIL_UNAVAILABLE = 'L’envoi d’emails est temporairement indisponible. Réessayez plus tard.'
+
+// The answer never depends on whether the account exists: the email is sent
+// after responding, so neither the text nor the duration reveals a customer.
+const sendAccountEmail = (dispatch, sentMessage) => async (req, res, next) => {
   try {
-    const email = req.body?.email?.trim()?.toLowerCase()
-    if (!email) {
-      return res.status(400).json({ message: 'Adresse email requise.' })
-    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+    if (!email) return res.status(400).json({ message: 'Adresse email requise.' })
+    if (!isMailConfigured()) return res.status(503).json({ message: MAIL_UNAVAILABLE })
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('company, email')
-      .eq('email', email)
-      .maybeSingle()
+    res.json({ message: sentMessage })
 
-    if (profileError) throw profileError
-
-    if (!profile) {
-      return res.status(200).json({
-        emailVerificationSent: false,
-        message: 'Si un compte existe pour cette adresse, un email vient de vous être envoyé.'
-      })
-    }
-
-    const result = await dispatchVerificationEmail({
-      email,
-      companyName: profile.company || APP_NAME
-    })
-
-    const verificationMessage = result.sent
-      ? 'Un nouvel email de confirmation vous a été envoyé.'
-      : result.reason === 'transporter_not_configured'
-        ? "La confirmation par email est temporairement indisponible. Réessayez plus tard."
-        : "Impossible d'envoyer l'email de confirmation pour le moment."
-
-    res.json({
-      emailVerificationSent: Boolean(result.sent),
-      message: verificationMessage
-    })
+    const { data: account, error } = await db
+      .from('profiles').select('company, email').eq('email', email).maybeSingle()
+    if (error) throw error
+    if (account) await dispatch({ email, companyName: account.company || APP_NAME })
   } catch (error) {
-    next(error)
+    if (res.headersSent) console.warn('[Auth] Email de compte non envoyé', error?.message)
+    else next(error)
   }
 }
 
-export const requestPasswordReset = async (req, res, next) => {
-  try {
-    const email = req.body?.email?.trim()?.toLowerCase()
-    if (!email) {
-      return res.status(400).json({ message: 'Adresse email requise.' })
-    }
+export const resendVerificationEmail = sendAccountEmail(dispatchVerificationEmail,
+  'Si un compte existe pour cette adresse, un email de confirmation vient de vous être envoyé.')
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('company, email')
-      .eq('email', email)
-      .maybeSingle()
-
-    if (profileError) throw profileError
-
-    if (!profile) {
-      return res.status(200).json({
-        resetEmailSent: false,
-        message: 'Si un compte existe pour cette adresse, un email de réinitialisation vient de vous être envoyé.'
-      })
-    }
-
-    const result = await dispatchPasswordResetEmail({
-      email,
-      companyName: profile.company || APP_NAME
-    })
-
-    res.json({
-      resetEmailSent: Boolean(result.sent),
-      message: result.sent
-        ? 'Un email de réinitialisation vient de vous être envoyé.'
-        : "Impossible d'envoyer le lien de réinitialisation pour le moment."
-    })
-  } catch (error) {
-    next(error)
-  }
-}
+export const requestPasswordReset = sendAccountEmail(dispatchPasswordResetEmail,
+  'Si un compte existe pour cette adresse, un email de réinitialisation vient de vous être envoyé.')
 
 export const changePassword = async (req, res, next) => {
   try {
@@ -606,7 +560,7 @@ export const changePassword = async (req, res, next) => {
       return res.status(400).json({ message: 'Mot de passe actuel invalide.' })
     }
 
-    const { error: updateError } = await supabase.auth.admin.updateUserById(userId, {
+    const { error: updateError } = await db.auth.admin.updateUserById(userId, {
       password: newPassword
     })
 

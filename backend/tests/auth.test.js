@@ -48,8 +48,8 @@ describe('Auth login', () => {
 
     sendMailMock = jest.fn().mockResolvedValue({ sent: true })
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 
@@ -131,8 +131,7 @@ describe('Auth login', () => {
     expect(sendMailMock).not.toHaveBeenCalled()
     expect(response.body).toEqual(
       expect.objectContaining({
-        message: expect.stringContaining('Si un compte existe'),
-        emailVerificationSent: false
+        message: expect.stringContaining('Si un compte existe')
       })
     )
     expect(response.body.verificationUrl).toBeUndefined()
@@ -157,14 +156,9 @@ describe('Auth login', () => {
       email: 'user@example.com'
     })
 
-    expect(response.status).toBe(200)
+    expect(response.status).toBe(503)
     expect(sendMailMock).not.toHaveBeenCalled()
-    expect(response.body).toEqual(
-      expect.objectContaining({
-        emailVerificationSent: false,
-        message: expect.stringContaining('temporairement indisponible')
-      })
-    )
+    expect(response.body.message).toContain('temporairement indisponible')
     expect(response.body.verificationUrl).toBeUndefined()
   })
 
@@ -184,18 +178,13 @@ describe('Auth login', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(sendMailMock).toHaveBeenCalledWith(
+    await jest.waitFor(() => expect(sendMailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'user@example.com'
       })
-    )
+    ))
     expect(supabaseMock.auth.admin.generateLink).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'magiclink', email: 'user@example.com' })
-    )
-    expect(response.body).toEqual(
-      expect.objectContaining({
-        emailVerificationSent: true
-      })
     )
     expect(response.body.verificationUrl).toBeUndefined()
   })
@@ -218,8 +207,7 @@ describe('Auth login', () => {
     const response = await request(app).post('/api/auth/resend-verification')
       .send({ email: 'user@example.com' })
     expect(response.status).toBe(200)
-    expect(response.body.emailVerificationSent).toBe(true)
-    expect(sendMailMock).toHaveBeenCalledOnce()
+    await jest.waitFor(() => expect(sendMailMock).toHaveBeenCalledOnce())
     expect(response.body.verificationUrl).toBeUndefined()
   })
 
@@ -239,27 +227,14 @@ describe('Auth login', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(sendMailMock).toHaveBeenCalledWith(
+    await jest.waitFor(() => expect(sendMailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'user@example.com'
       })
-    )
-    expect(response.body).toEqual(
-      expect.objectContaining({
-        resetEmailSent: true
-      })
-    )
+    ))
   })
 
   test("signup n'expose jamais de lien de confirmation", async () => {
-    const tenantInsert = {
-      insert: jest.fn().mockReturnThis(),
-      select: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({
-        data: { id: 'tenant-1' },
-        error: null
-      })
-    }
     const profileQuery = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
@@ -269,6 +244,12 @@ describe('Auth login', () => {
         data: { company: 'Acme', tagline: null, logo_url: null },
         error: null
       })
+    }
+    const companyQuery = {
+      update: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({ data: { name: 'Acme' }, error: null })
     }
 
     supabaseMock.auth.admin.createUser = jest.fn().mockResolvedValue({
@@ -295,7 +276,7 @@ describe('Auth login', () => {
     supabaseMock.rpc = jest.fn().mockResolvedValue({ data: 'tenant-1', error: null })
     supabaseMock.from.mockImplementation((table) => {
       if (table === 'profiles') return profileQuery
-      if (table === 'tenants') return tenantInsert
+      if (table === 'tenants') return companyQuery
       return {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),

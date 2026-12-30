@@ -10,6 +10,9 @@ import clientsRouter from './routes/clients.js'
 import productsRouter from './routes/products.js'
 import authRouter from './routes/auth.js'
 import platformRouter from './routes/platform.js'
+import companiesRouter from './routes/companies.js'
+import dataRouter from './routes/data.js'
+import filesRouter from './routes/files.js'
 
 dotenv.config()
 
@@ -134,7 +137,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Kadi-Tenant']
 }
 
 app.use(
@@ -147,7 +150,9 @@ app.options('*', cors(corsOptions))
 // Temporary mitigation for GHSA-27r3-jxmh-p828 (body-parser compressed-body DoS).
 // KADI's API accepts uncompressed JSON; rejecting Content-Encoding avoids the vulnerable inflater.
 app.use(express.json({ limit: jsonBodyLimit, strict: true, inflate: false }))
-app.use(morgan('tiny'))
+// Query strings can carry a client's name or email typed in a search: never log them.
+morgan.token('path', (req) => req.originalUrl.split('?')[0])
+app.use(morgan(':method :path :status :res[content-length] - :response-time ms'))
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'kadi-backend', time: new Date().toISOString() })
@@ -160,6 +165,9 @@ app.use('/api/clients', clientsRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/platform', platformRouter)
+app.use('/api/companies', companiesRouter)
+app.use('/api/data', dataRouter)
+app.use('/api/files', filesRouter)
 
 // eslint-disable-next-line no-unused-vars
 app.use((error, req, res, next) => {
@@ -167,11 +175,10 @@ app.use((error, req, res, next) => {
   const { status, message } = buildErrorResponse(error)
   const logPayload = {
     method: req.method,
-    path: req.originalUrl,
+    path: req.originalUrl.split('?')[0],
     status,
     code: error?.code,
     constraint: error?.constraint,
-    details: error?.details,
     originalMessage: error?.message
   }
 

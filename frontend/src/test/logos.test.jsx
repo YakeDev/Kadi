@@ -1,34 +1,24 @@
 import { test, expect, vi, beforeEach } from 'vitest'
-const mocks = vi.hoisted(() => ({ signed: vi.fn(), upload: vi.fn(), remove: vi.fn() }))
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ storage: { from: () => ({ createSignedUrl: mocks.signed, upload: mocks.upload, remove: mocks.remove }) } }) }))
-import { resolveCompanyLogo, uploadCompanyLogo, deleteCompanyLogo } from '../services/supabase.js'
+const mocks = vi.hoisted(() => ({ post: vi.fn() }))
+vi.mock('../services/api.js', () => ({ api: { post: mocks.post } }))
+import { resolveCompanyLogo, uploadCompanyLogo } from '../services/logos.js'
 
-beforeEach(() => { mocks.signed.mockReset(); mocks.upload.mockReset(); mocks.remove.mockReset() })
-test('keeps the complete signed URL from the backend', async () => {
-  const url = 'https://test-project.supabase.co/storage/v1/object/sign/logos/user-1/logo.png?token=secret-signature'
+beforeEach(() => { mocks.post.mockReset() })
+
+test('keeps the complete signed address of the server and rejects anything else', async () => {
+  const url = `${window.location.origin}/api/files/user-1/logo.png?expires=1&signature=abc`
   expect(await resolveCompanyLogo(url)).toBe(url)
-  expect(mocks.signed).not.toHaveBeenCalled()
+  expect(await resolveCompanyLogo('https://evil.example/api/files/logo.png')).toBeNull()
+  expect(await resolveCompanyLogo('user-1/logo.png')).toBeNull()
 })
-test('upload previews use signed URLs for a private bucket', async () => {
-  mocks.upload.mockResolvedValue({ error: null })
-  mocks.signed.mockResolvedValue({ data: { signedUrl: 'https://signed.example/preview' }, error: null })
-  const result = await uploadCompanyLogo(new File(['png'], 'logo.png', { type: 'image/png' }), 'user-1')
-  expect(result.previewUrl).toBe('https://signed.example/preview')
-  expect(mocks.signed).toHaveBeenCalledWith(result.storagePath, 3600)
+test('sends the image to the server and returns its stored path and preview', async () => {
+  mocks.post.mockResolvedValue({ data: { storagePath: 'user-1/logo.png', previewUrl: 'https://signed' } })
+  const result = await uploadCompanyLogo(new File(['png'], 'logo.png', { type: 'image/png' }))
+  expect(result.storagePath).toBe('user-1/logo.png')
+  expect(mocks.post).toHaveBeenCalledWith('/auth/logo', { data: 'data:image/png;base64,cG5n', filename: 'logo.png' })
 })
-test('rejects external references and refuses to delete another user’s logo', async () => {
-  expect(await resolveCompanyLogo('https://evil.example/logo.png')).toBeNull()
-  await deleteCompanyLogo('user-2/logo.png', 'user-1')
-  expect(mocks.remove).not.toHaveBeenCalled()
-})
-
-test('rejects SVG uploads because the private bucket only permits PNG, JPEG and WebP', async () => {
-  const malicious = new File(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], 'logo.svg', { type: 'image/svg+xml' })
-  await expect(uploadCompanyLogo(malicious, 'user-1')).rejects.toThrow(/PNG, JPEG ou WebP/)
-  expect(mocks.upload).not.toHaveBeenCalled()
-})
-test('rejects logos larger than the 1 MiB application cap before any network upload', async () => {
-  const huge = new File([new Uint8Array(1024 * 1024 + 1)], 'huge.png', { type: 'image/png' })
-  await expect(uploadCompanyLogo(huge, 'user-1')).rejects.toThrow(/1 Mo/)
-  expect(mocks.upload).not.toHaveBeenCalled()
+test('refuses SVG and oversized files before any network call', async () => {
+  await expect(uploadCompanyLogo(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }))).rejects.toThrow(/PNG, JPEG ou WebP/)
+  await expect(uploadCompanyLogo(new File([new Uint8Array(1024 * 1024 + 1)], 'x.png', { type: 'image/png' }))).rejects.toThrow(/1 Mo/)
+  expect(mocks.post).not.toHaveBeenCalled()
 })

@@ -1,4 +1,4 @@
-import { supabase } from '../models/supabaseClient.js'
+import { db } from '../models/platform.js'
 import { getPaginationParams, buildPaginationMeta } from '../utils/pagination.js'
 import { generateInvoiceNumber } from '../utils/validation.js'
 import { sanitizeQuote, validateQuote, sanitizeConversion, generateQuoteNumber, quoteTotals } from '../utils/quotes.js'
@@ -7,13 +7,13 @@ import { issueSnapshot, logoForPdf } from './invoiceController.js'
 
 const conflict = (message) => Object.assign(new Error(message), { status: 409 })
 const read = async (id, tenant) => {
-  const { data, error } = await supabase.from('quotes').select('*, client:clients(*)').eq('id',id).eq('tenant_id',tenant).maybeSingle()
+  const { data, error } = await db.from('quotes').select('*, client:clients(*)').eq('id',id).eq('tenant_id',tenant).maybeSingle()
   if (error) throw error
   if (!data) throw Object.assign(new Error('Devis introuvable.'),{status:404})
   return data
 }
 const clientFor = async (id, tenant) => {
-  const { data,error } = await supabase.from('clients').select('*').eq('id',id).eq('tenant_id',tenant).maybeSingle()
+  const { data,error } = await db.from('clients').select('*').eq('id',id).eq('tenant_id',tenant).maybeSingle()
   if (error) throw error
   if (!data) throw Object.assign(new Error('Client introuvable pour ce compte.'),{status:400})
   return data
@@ -27,7 +27,7 @@ const present = (quote,tenant) => {
 export const listQuotes = async (req,res,next) => {
   try {
     const {page,pageSize,from,to} = getPaginationParams(req.query)
-    let query = supabase.from('quotes').select('*, client:clients(*)',{count:'exact'}).eq('tenant_id',req.tenantId)
+    let query = db.from('quotes').select('*, client:clients(*)',{count:'exact'}).eq('tenant_id',req.tenantId)
     if (req.query.status) {
       if (!['draft','sent','converted'].includes(req.query.status)) throw Object.assign(new Error('Statut de devis invalide.'),{status:400})
       query = query.eq('status',req.query.status)
@@ -48,7 +48,7 @@ export const createQuote = async(req,res,next)=>{
     const {quote}=sanitizeQuote(req.body)
     const totals=validateQuote(quote)
     const client=await clientFor(quote.client_id,req.tenantId)
-    const {data,error}=await supabase.from('quotes').insert({...quote,...quoteTotals(totals),tenant_id:req.tenantId,quote_number:generateQuoteNumber(),client_label:client.company_name}).select('*, client:clients(*)').single()
+    const {data,error}=await db.from('quotes').insert({...quote,...quoteTotals(totals),tenant_id:req.tenantId,created_by:req.user.id,quote_number:generateQuoteNumber(),client_label:client.company_name}).select('*, client:clients(*)').single()
     if(error)throw error
     res.status(201).json(present(data,req.tenantId))
   }catch(error){next(error)}
@@ -62,11 +62,22 @@ export const updateQuote = async(req,res,next)=>{
     const merged={...existing,...quote}
     const totals=validateQuote(merged)
     const client=await clientFor(merged.client_id,req.tenantId)
-    const {data,error}=await supabase.from('quotes').update({...quote,...quoteTotals(totals),client_label:client.company_name})
+    const {data,error}=await db.from('quotes').update({...quote,...quoteTotals(totals),client_label:client.company_name})
       .eq('id',existing.id).eq('tenant_id',req.tenantId).eq('version',version).neq('status','converted').select('*, client:clients(*)').maybeSingle()
     if(error)throw error
     if(!data)throw conflict('Le devis a changé. Rechargez-le avant de modifier.')
     res.json(present(data,req.tenantId))
+  }catch(error){next(error)}
+}
+export const deleteQuote = async(req,res,next)=>{
+  try{
+    const existing=await read(req.params.id,req.tenantId)
+    if(existing.status==='converted')throw conflict('Un devis converti est consultable uniquement.')
+    const {data,error}=await db.from('quotes').delete()
+      .eq('id',existing.id).eq('tenant_id',req.tenantId).eq('version',existing.version).neq('status','converted').select('id').maybeSingle()
+    if(error)throw error
+    if(!data)throw conflict('Le devis a changé. Rechargez-le avant de le supprimer.')
+    res.status(204).send()
   }catch(error){next(error)}
 }
 export const convertQuote = async(req,res,next)=>{
@@ -81,7 +92,7 @@ export const convertQuote = async(req,res,next)=>{
       const client=await clientFor(quote.client_id,req.tenantId)
       snapshots=await issueSnapshot({status:'sent'},req,client)
     }
-    const {data,error}=await supabase.rpc('convert_kadi_quote',{
+    const {data,error}=await db.rpc('convert_kadi_quote',{
       p_tenant_id:req.tenantId,p_quote_id:quote.id,p_expected_version:input.version,p_operation_id:input.idempotency_key,
       p_invoice_number:generateInvoiceNumber(),p_issue_date:input.issue_date,p_due_date:input.due_date,p_po_reference:input.po_reference,
       p_payment:input.payment,p_client_snapshot:snapshots.client_snapshot || null,p_issuer_snapshot:snapshots.issuer_snapshot || null,p_actor_id:req.user.id
@@ -95,7 +106,7 @@ export const streamQuotePdf = async(req,res,next)=>{
     const quote=await read(req.params.id,req.tenantId)
     if(quote.status==='converted')throw conflict('Ce devis est converti : son téléchargement est désactivé.')
     const client=await clientFor(quote.client_id,req.tenantId)
-    const logo=await logoForPdf(req.profile,req.user.id)
+    const logo=await logoForPdf(req.profile,req.profile.logo_owner_id)
     const latest=await read(quote.id,req.tenantId)
     if(latest.status==='converted' || latest.version!==quote.version)throw conflict('Le devis a changé. Rechargez-le avant de télécharger.')
     const doc=createInvoicePdf({...quote,invoice_number:quote.quote_number,due_date:quote.valid_until,client},req.profile,logo,{kind:'quote'})

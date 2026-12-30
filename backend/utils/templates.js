@@ -28,12 +28,16 @@ const buttonStyles = `
   text-decoration: none;
 `
 
+// Every value typed by a user is escaped before it enters an HTML email.
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+
 export const emailVerificationTemplate = ({ verificationUrl, companyName }) => ({
   subject: `Confirmez votre email pour ${appName}`,
   html: `
     <div style="${baseStyles}">
       <div style="${cardStyles}">
-        <h1 style="font-size: 24px; margin-bottom: 12px;">Bienvenue ${companyName ? `chez ${companyName}` : ''} 👋</h1>
+        <h1 style="font-size: 24px; margin-bottom: 12px;">Bienvenue ${companyName ? `chez ${escapeHtml(companyName)}` : ''} 👋</h1>
         <p style="margin: 0 0 16px 0; font-size: 16px;">
           Merci d'avoir créé un compte sur <strong>${appName}</strong>. Pour finaliser votre inscription, confirmez votre adresse email.
         </p>
@@ -67,7 +71,7 @@ export const passwordResetTemplate = ({ resetUrl, companyName }) => ({
   html: `
     <div style="${baseStyles}">
       <div style="${cardStyles}">
-        <h1 style="font-size: 24px; margin-bottom: 12px;">Bonjour${companyName ? ` ${companyName}` : ''} 👋</h1>
+        <h1 style="font-size: 24px; margin-bottom: 12px;">Bonjour${companyName ? ` ${escapeHtml(companyName)}` : ''} 👋</h1>
         <p style="margin: 0 0 16px 0; font-size: 16px;">
           Nous avons reçu une demande de réinitialisation de mot de passe pour votre compte <strong>${appName}</strong>.
         </p>
@@ -98,3 +102,38 @@ export const passwordResetTemplate = ({ resetUrl, companyName }) => ({
     "Si vous n'avez pas fait cette demande, ignorez simplement ce message."
   ].join('\n')
 })
+
+export const invitationTemplate = ({ companyName, email }) => {
+  const link = `${appUrl}/login`
+  return {
+    subject: `Invitation à rejoindre une équipe sur ${appName}`,
+    html: `
+    <div style="${baseStyles}">
+      <div style="${cardStyles}">
+        <h1 style="font-size: 22px;">Vous êtes invité sur ${appName}</h1>
+        <p>L’entreprise <strong>${escapeHtml(companyName)}</strong> vous invite à rejoindre son équipe.</p>
+        <p>Connectez-vous, ou créez un compte, avec l’adresse ${escapeHtml(email)}, puis acceptez l’invitation.</p>
+        <p><a href="${link}" style="${buttonStyles}">Ouvrir ${appName}</a></p>
+        <p style="font-size: 13px; color: #6e6e73;">Invitation valable 14 jours. Si vous ne l’attendiez pas, ignorez ce message.</p>
+      </div>
+    </div>`,
+    text: [`L’entreprise ${companyName} vous invite à rejoindre son équipe sur ${appName}.`,
+      `Connectez-vous avec l’adresse ${email} : ${link}`, 'Invitation valable 14 jours.'].join('\n')
+  }
+}
+
+export const documentEmailTemplate = ({ invoice, companyName, reminder }) => {
+  const money = `${Number(reminder ? invoice.balance_due : invoice.total_amount).toFixed(2)} ${invoice.currency}`
+  const due = invoice.due_date ? invoice.due_date.split('-').reverse().join('/') : null
+  const subject = reminder
+    ? `Rappel : facture ${invoice.invoice_number} de ${companyName}`
+    : `Facture ${invoice.invoice_number} de ${companyName}`
+  const message = reminder
+    ? `Sauf erreur de notre part, un solde de ${money} reste à régler sur la facture ${invoice.invoice_number}${due ? `, échue le ${due}` : ''}.`
+    : `Veuillez trouver ci-jointe la facture ${invoice.invoice_number} d’un montant de ${money}${due ? `, à régler avant le ${due}` : ''}.`
+  return {
+    subject,
+    html: `<div style="${baseStyles}"><div style="${cardStyles}"><p>Bonjour,</p><p>${escapeHtml(message)}</p><p>Cordialement,<br>${escapeHtml(companyName)}</p></div></div>`,
+    text: `Bonjour,\n\n${message}\n\nCordialement,\n${companyName}`
+  }
+}

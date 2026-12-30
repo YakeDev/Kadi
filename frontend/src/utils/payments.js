@@ -20,7 +20,7 @@ export const paymentBalance = (invoice) => {
   )
   return {
     paid: paidCents / 100,
-    remaining: Math.max(0, totalCents - paidCents) / 100
+    remaining: invoice.cancelled_at ? 0 : Math.max(0, totalCents - paidCents) / 100
   }
 }
 

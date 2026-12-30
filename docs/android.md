@@ -15,7 +15,7 @@ Les fonctions métier nécessitent Internet. Aucun enregistrement hors connexion
 
 ## Construction
 
-Node 22.22.2 ou ultérieur dans la branche 22, JDK 21, SDK Android 36 et outils de compilation Android. Les versions npm sont verrouillées. La configuration `.env.android` contient uniquement l’URL de l’API, l’URL Supabase et une clé publique de client. La clé publique ne confère aucun droit de contournement des règles d’accès.
+Node 22.22.2 ou ultérieur dans la branche 22, JDK 21, SDK Android 36 et outils de compilation Android. Les versions npm sont verrouillées. La configuration `.env.android` contient uniquement l’URL publique de l’API.
 
 ```sh
 cd frontend

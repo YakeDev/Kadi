@@ -24,6 +24,7 @@ import { isNativeAndroid } from '../native/platform.js'
 import { NativeCollection, NativeEmpty } from '../native/NativeCollection.jsx'
 import NativeSheet from '../native/NativeSheet.jsx'
 import PaymentPanel from './PaymentPanel.jsx'
+import ConfirmDialog from './ConfirmDialog.jsx'
 import { paymentBalance } from '../utils/payments.js'
 import { formatInvoiceMoney } from '../utils/invoiceTotals.js'
 import { downloadDocument } from '../utils/documentDownload.js'
@@ -33,7 +34,8 @@ const statusStyles = {
   sent: 'bg-[rgba(52,199,89,0.16)] text-[#176b37]',
   paid: 'bg-[rgba(48,209,88,0.18)] text-[#176b37]',
   partially_paid: 'bg-amber-50 text-amber-800',
-  overdue: 'bg-[rgba(255,69,58,0.16)] text-[#b42318]'
+  overdue: 'bg-[rgba(255,69,58,0.16)] text-[#b42318]',
+  cancelled: 'bg-slate-100 text-slate-700'
 }
 
 const statusLabels = {
@@ -41,8 +43,10 @@ const statusLabels = {
   sent: 'Envoyée',
   paid: 'Payée',
   partially_paid: 'Partiellement payée',
-  overdue: 'En retard'
+  overdue: 'En retard',
+  cancelled: 'Annulée'
 }
+const statusOf = (invoice) => invoice.cancelled_at ? 'cancelled' : invoice.status
 
 const statusFilters = [
   { value: 'all', label: 'Tous' },
@@ -50,7 +54,8 @@ const statusFilters = [
   { value: 'sent', label: 'Envoyées' },
   { value: 'paid', label: 'Payées' },
   { value: 'partially_paid', label: 'Paiements partiels' },
-  { value: 'overdue', label: 'En retard' }
+  { value: 'overdue', label: 'En retard' },
+  { value: 'cancelled', label: 'Annulées' }
 ]
 
 const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
@@ -151,19 +156,85 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
 
   const isEmpty = !isLoading && invoices.length === 0 && pagination.total === 0
 
-  const handleStatusChange = async (id, status) => {
+  // { type: 'issue' | 'delete' | 'paid', invoice }
+  const [pendingAction, setPendingAction] = useState(null)
+  const [isActing, setIsActing] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+
+  const runPendingAction = async () => {
+    if (!pendingAction || isActing) return
+    const { type, invoice } = pendingAction
+    setIsActing(true)
     try {
-      await api.patch(`/invoices/${id}`, { status })
-      toast.success('Statut mis à jour', { icon: '✅' })
+      if (type === 'delete') await api.delete(`/invoices/${invoice.id}`)
+      else if (type === 'cancel') await api.post(`/invoices/${invoice.id}/cancel`, { reason: cancelReason.trim() })
+      else await api.patch(`/invoices/${invoice.id}`, { status: type === 'issue' ? 'sent' : 'paid' })
+      toast.success({ delete: 'Brouillon supprimé', issue: 'Facture émise', paid: 'Facture marquée payée', cancel: 'Facture annulée par un avoir' }[type])
+      setPendingAction(null)
       await fetchInvoices(currentQuery.current)
+    } catch (error) {
+      setPendingAction(null)
+      showErrorToast(toast.error, error)
+    } finally {
+      setIsActing(false)
+    }
+  }
+
+  const duplicate = async (invoice) => {
+    try {
+      const { data } = await api.post(`/invoices/${invoice.id}/duplicate`)
+      toast.success('Brouillon créé à partir de la facture')
+      if (onEdit) onEdit(data)
+      else await fetchInvoices(currentQuery.current)
     } catch (error) {
       showErrorToast(toast.error, error)
     }
   }
 
-  const handleDownloadPdf = async (id, invoiceNumber) => {
+  const sendByEmail = async (invoice, kind) => {
     try {
-      const result = await downloadDocument(`/invoices/pdf/${id}`, `facture-${invoiceNumber || id}.pdf`)
+      const { data } = await api.post(`/invoices/${invoice.id}/send`, { kind })
+      toast.success(`${kind === 'reminder' ? 'Rappel envoyé' : 'Facture envoyée'} à ${data.to}`)
+    } catch (error) {
+      showErrorToast(toast.error, error)
+    }
+  }
+
+  const invoiceActions = (invoice, onChosen) => {
+    const name = invoice.invoice_number
+    const choose = (type) => { onChosen?.(); setCancelReason(''); setPendingAction({ type, invoice }) }
+    const action = (label, aria, run, danger = false) => (
+      <button type='button' className={`btn-ghost text-xs font-semibold ${danger ? 'text-red-800' : ''}`} aria-label={aria}
+        onClick={() => { onChosen?.(); run() }}>{label}</button>
+    )
+    const copy = action('Dupliquer', `Dupliquer la facture ${name}`, () => duplicate(invoice))
+    if (invoice.status === 'draft') return <>
+      {action('Émettre', `Émettre la facture ${name}`, () => choose('issue'))}
+      {copy}
+      {action('Supprimer', `Supprimer le brouillon ${name}`, () => choose('delete'), true)}
+    </>
+    if (invoice.cancelled_at) return <>
+      {action('Avoir PDF', `Télécharger l’avoir de la facture ${name}`, () => handleDownloadPdf(invoice.id, invoice.credit_note_number, true))}
+      {copy}
+    </>
+    const settled = invoice.status === 'paid'
+    const money = formatInvoiceMoney(paymentBalance(invoice).remaining, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')
+    const message = settled ? `Facture ${name} : merci pour votre règlement.` : `Facture ${name} : reste à payer ${money}.`
+    return <>
+      {action('Envoyer par email', `Envoyer la facture ${name} par email`, () => sendByEmail(invoice, 'invoice'))}
+      {invoice.is_overdue ? action('Relancer', `Envoyer un rappel pour la facture ${name}`, () => sendByEmail(invoice, 'reminder')) : null}
+      <a className='btn-ghost text-xs font-semibold' href={`https://wa.me/?text=${encodeURIComponent(message)}`} target='_blank' rel='noreferrer' aria-label={`Partager la facture ${name} sur WhatsApp`}>WhatsApp</a>
+      {copy}
+      {/* Nothing can be received on a zero total: it is settled by declaration. */}
+      {!settled && Number(invoice.total_amount) === 0 ? action('Marquer payée', `Marquer payée la facture ${name}`, () => choose('paid')) : null}
+      {!settled && !Number(invoice.paid_amount) ? action('Annuler (avoir)', `Annuler la facture ${name}`, () => choose('cancel'), true) : null}
+    </>
+  }
+
+  const handleDownloadPdf = async (id, invoiceNumber, creditNote = false) => {
+    try {
+      const result = await downloadDocument(creditNote ? `/invoices/pdf/${id}?document=credit-note` : `/invoices/pdf/${id}`,
+        `${creditNote ? 'avoir' : 'facture'}-${invoiceNumber || id}.pdf`)
       if (result.action === 'downloaded') toast.success('PDF téléchargé', { icon: '⬇️' })
     } catch (error) {
       showErrorToast(toast.error, error)
@@ -208,7 +279,7 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
           {invoices.map(invoice => <article key={invoice.id} className='native-record'>
             <button type='button' className='native-record-top' onClick={() => invoice.status === 'draft' ? onEdit?.(invoice) : setPaymentInvoice(invoice)} aria-label={`Ouvrir la facture ${invoice.invoice_number}`}>
               <span className='native-record-icon'><FileText aria-hidden='true' /></span><div className='native-record-heading'><strong>{invoice.client?.company_name || 'Client'}</strong><p className='native-record-ref'>{invoice.invoice_number}</p></div>
-              <span className={`native-status ${statusStyles[invoice.status] || statusStyles.draft}`}>{statusLabels[invoice.status] || invoice.status}</span>
+              <span className={`native-status ${statusStyles[statusOf(invoice)] || statusStyles.draft}`}>{statusLabels[statusOf(invoice)] || invoice.status}</span>
             </button>
             <div className='native-record-money'><strong>{formatInvoiceMoney(invoice.total_amount, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')}</strong><span className='native-record-note'>{invoice.issue_date ? new Date(invoice.issue_date).toLocaleDateString('fr-FR') : ''}</span></div>
             {invoice.status !== 'draft' ? <p className='native-record-note'>Reçu {formatInvoiceMoney(paymentBalance(invoice).paid, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')} · Reste {formatInvoiceMoney(paymentBalance(invoice).remaining, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')}</p> : null}
@@ -217,25 +288,15 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
             <div className='native-record-actions'>
               <button type='button' aria-label={`Télécharger la facture ${invoice.invoice_number} en PDF`} disabled={invoice.pdf_available === false} onClick={() => handleDownloadPdf(invoice.id, invoice.invoice_number)}><Download aria-hidden='true' />PDF</button>
               <button type='button' className='native-icon-button' aria-label={`Actions de la facture ${invoice.invoice_number}`} onClick={() => setActionInvoice(invoice)}><MoreHorizontal aria-hidden='true' /></button>
-              {invoice.status === 'draft' ? <button type='button' className='native-record-main-action' onClick={() => onEdit?.(invoice)}><Pencil aria-hidden='true' />Modifier</button> : <button type='button' className='native-record-main-action' aria-label={`Versements de la facture ${invoice.invoice_number}`} onClick={() => setPaymentInvoice(invoice)}><Wallet aria-hidden='true' />Versements</button>}
+              {invoice.cancelled_at ? null : invoice.status === 'draft' ? <button type='button' className='native-record-main-action' onClick={() => onEdit?.(invoice)}><Pencil aria-hidden='true' />Modifier</button> : <button type='button' className='native-record-main-action' aria-label={`Versements de la facture ${invoice.invoice_number}`} onClick={() => setPaymentInvoice(invoice)}><Wallet aria-hidden='true' />Versements</button>}
             </div>
           </article>)}
         </NativeCollection>
-        {actionInvoice ? <NativeSheet title='Actions de la facture' onClose={() => setActionInvoice(null)}><p className='text-sm text-[var(--text-muted)]'>{actionInvoice.invoice_number}</p><label className='label mt-4 block'>Statut
-                        <select
-                          value={actionInvoice.status}
-                          aria-label={`Statut de la facture ${actionInvoice.invoice_number}`}
-                          disabled={['paid', 'partially_paid'].includes(actionInvoice.status)}
-                          onChange={(event) => { handleStatusChange(actionInvoice.id, event.target.value); setActionInvoice(null) }}
-                          className='input-compact h-9 w-36 border-[var(--border)] bg-[var(--bg-panel)] text-xs'
-                        >
-                          {actionInvoice.status === 'draft' ? <option value='draft'>Brouillon</option> : null}
-                          {!['paid', 'partially_paid'].includes(actionInvoice.status) ? <option value='sent'>Envoyée</option> : null}
-                          {actionInvoice.status === 'partially_paid' ? <option value='partially_paid'>Partiellement payée</option> : null}
-                          {actionInvoice.status === 'paid' || Number(actionInvoice.total_amount) === 0 ? <option value='paid'>Payée</option> : null}
-                          {!['paid', 'partially_paid'].includes(actionInvoice.status) ? <option value='overdue'>En retard</option> : null}
-                        </select>
-        </label></NativeSheet> : null}
+        {actionInvoice ? <NativeSheet title='Actions de la facture' onClose={() => setActionInvoice(null)}><p className='text-sm text-[var(--text-muted)]'>{actionInvoice.invoice_number}</p>
+          <div className='mt-4 flex flex-wrap gap-2'>
+            {invoiceActions(actionInvoice, () => setActionInvoice(null))}
+          </div>
+        </NativeSheet> : null}
       </> : <>
       <div className='space-y-4 border-b border-[var(--border)] px-4 py-4'>
         <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
@@ -420,8 +481,8 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
                       {invoice.status !== 'draft' ? <div className='mt-1 space-y-1 text-xs font-normal text-[var(--text-muted)]'><p>Reçu : {formatInvoiceMoney(paymentBalance(invoice).paid, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')}</p><p className='font-medium'>Solde : {formatInvoiceMoney(paymentBalance(invoice).remaining, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')}</p></div> : null}
                     </td>
                     <td data-label='Statut' className='px-4 py-3'>
-                      <span className={`badge ${statusStyles[invoice.status] || statusStyles.draft}`}>
-                        {statusLabels[invoice.status] ?? invoice.status}
+                      <span className={`badge ${statusStyles[statusOf(invoice)] || statusStyles.draft}`}>
+                        {statusLabels[statusOf(invoice)] ?? invoice.status}
                       </span>
                       {invoice.status === 'partially_paid' && invoice.is_overdue ? <span className='mt-1 block text-xs font-medium text-red-800'>Solde en retard</span> : null}
                     </td>
@@ -432,20 +493,13 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
                     </td>
                     <td data-label='Actions' className='px-4 py-3 text-right'>
                       <div className='flex flex-wrap items-center justify-end gap-2'>
-                        <select
-                          value={invoice.status}
-                          aria-label={`Statut de la facture ${invoice.invoice_number}`}
-                          disabled={['paid', 'partially_paid'].includes(invoice.status)}
-                          onChange={(event) => handleStatusChange(invoice.id, event.target.value)}
-                          className='input-compact h-9 w-36 border-[var(--border)] bg-[var(--bg-panel)] text-xs'
-                        >
-                          {invoice.status === 'draft' ? <option value='draft'>Brouillon</option> : null}
-                          {!['paid', 'partially_paid'].includes(invoice.status) ? <option value='sent'>Envoyée</option> : null}
-                          {invoice.status === 'partially_paid' ? <option value='partially_paid'>Partiellement payée</option> : null}
-                          {invoice.status === 'paid' || Number(invoice.total_amount) === 0 ? <option value='paid'>Payée</option> : null}
-                          {!['paid', 'partially_paid'].includes(invoice.status) ? <option value='overdue'>En retard</option> : null}
-                        </select>
-                    {invoice.status !== 'draft' ? <button type='button' onClick={() => setPaymentInvoice(invoice)} aria-label={`Versements de la facture ${invoice.invoice_number}`} className='btn-ghost text-xs font-semibold'><Wallet className='h-4 w-4' />Versements</button> : null}
+                        {invoice.status === 'draft' ? invoiceActions(invoice) : (
+                          <details className='text-right'>
+                            <summary className='btn-ghost inline-flex cursor-pointer text-xs font-semibold'>Autres actions</summary>
+                            <div className='mt-2 flex flex-wrap justify-end gap-2'>{invoiceActions(invoice)}</div>
+                          </details>
+                        )}
+                    {invoice.status !== 'draft' && !invoice.cancelled_at ? <button type='button' onClick={() => setPaymentInvoice(invoice)} aria-label={`Versements de la facture ${invoice.invoice_number}`} className='btn-ghost text-xs font-semibold'><Wallet className='h-4 w-4' />Versements</button> : null}
                     <button
                       type='button'
                       onClick={() => handleDownloadPdf(invoice.id, invoice.invoice_number)}
@@ -489,6 +543,16 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
         onPageSizeChange={handlePageSizeChange}
         isLoading={isLoading}
       />
+      {pendingAction ? <ConfirmDialog
+        title={{ issue: 'Émettre cette facture ?', delete: 'Supprimer ce brouillon ?', paid: 'Marquer cette facture payée ?', cancel: 'Annuler cette facture ?' }[pendingAction.type]}
+        confirmLabel={{ issue: 'Émettre la facture', delete: 'Supprimer', paid: 'Marquer payée', cancel: 'Créer l’avoir' }[pendingAction.type]}
+        busy={isActing} onConfirm={runPendingAction} onCancel={() => setPendingAction(null)}>
+        <p>{pendingAction.invoice.invoice_number} · {pendingAction.invoice.client?.company_name || 'Aucun client'} · {formatInvoiceMoney(pendingAction.invoice.total_amount, pendingAction.invoice.currency === '$' ? 'USD' : pendingAction.invoice.currency || 'USD')}</p>
+        <p>{{ issue: 'Après émission, ses montants, lignes et coordonnées sont verrouillés.', delete: 'Le brouillon sera définitivement supprimé.', paid: 'Cette facture sera définitivement soldée.', cancel: 'La facture reste archivée, un avoir numéroté l’annule. Cette action est définitive.' }[pendingAction.type]}</p>
+        {pendingAction.type === 'cancel' ? <label className='block'>Motif de l’annulation
+          <input className='input mt-1' maxLength={500} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} />
+        </label> : null}
+      </ConfirmDialog> : null}
       {paymentInvoice ? <PaymentPanel key={paymentInvoice.id} invoice={paymentInvoice} onClose={() => setPaymentInvoice(null)} onUpdated={() => fetchInvoices(currentQuery.current)} /> : null}
     </div>
   )

@@ -10,6 +10,7 @@ import {
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NativeSheet from "./NativeSheet.jsx";
+import CompanySwitcher from "../components/CompanySwitcher.jsx";
 
 import { nativeRootPaths } from "./platform.js";
 
@@ -91,6 +92,7 @@ export default function NativeTopbar() {
               <span>Mon entreprise</span>
               <ChevronRight aria-hidden="true" />
             </Link>
+            <CompanySwitcher onNavigate={() => setOpen(false)} />
             {isSuperAdmin ? (
               <Link to="/administration" onClick={() => setOpen(false)}>
                 <ShieldCheck aria-hidden="true" />

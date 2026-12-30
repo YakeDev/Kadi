@@ -240,14 +240,12 @@ try {
     pagination: { page: 1, pageSize: 10, total: data.length, totalPages: 1 },
   });
   const fixtureHeaders = { "access-control-allow-origin": "https://localhost", "access-control-allow-headers": "authorization,apikey,x-client-info,content-type", "access-control-allow-methods": "GET,POST,OPTIONS" };
-  await page.route("https://giksqprkorjbgikprksb.supabase.co/**", (route) =>
-    route.fulfill({ headers: fixtureHeaders, json: fixtureUser }),
-  );
   await page.route("https://kadi-facture.onrender.com/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     const responses = {
       "/api/auth/profile": fixtureProfile,
       "/api/platform/session": { is_super_admin: false },
+      "/api/companies": [],
       "/api/clients": paginated([fixtureClient]),
       "/api/quotes": paginated([]),
       "/api/products": paginated([]),
@@ -272,25 +270,10 @@ try {
   });
   await page.evaluate((user) => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    const encode = (value) =>
-      btoa(JSON.stringify(value))
-        .replaceAll("=", "")
-        .replaceAll("+", "-")
-        .replaceAll("/", "_");
-    const access_token =
-      encode({ alg: "HS256", typ: "JWT" }) +
-      "." +
-      encode({
-        sub: user.id,
-        aud: "authenticated",
-        role: "authenticated",
-        exp,
-      }) +
-      ".unsigned-qa-fixture";
     localStorage.setItem(
-      "sb-giksqprkorjbgikprksb-auth-token",
+      "kadi.session",
       JSON.stringify({
-        access_token,
+        access_token: "isolated-qa-fixture",
         refresh_token: "isolated-qa-fixture",
         token_type: "bearer",
         expires_in: 3600,
@@ -335,7 +318,7 @@ try {
     await screenshot("android-" + label.toLowerCase());
   }
   await page.evaluate(() => {
-    localStorage.removeItem("sb-giksqprkorjbgikprksb-auth-token");
+    localStorage.removeItem("kadi.session");
     location.href = "/login";
   });
   await page

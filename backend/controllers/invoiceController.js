@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { supabase } from '../models/supabaseClient.js'
+import { db } from '../models/platform.js'
 import {
 	getPaginationParams,
 	buildPaginationMeta,
@@ -19,16 +19,27 @@ import { invoicePaymentSummary, paymentBusinessDate } from '../utils/payments.js
 
 const conflict = (message) => Object.assign(new Error(message), { status: 409 })
 const hasIssuedArchive = (invoice) =>
-  Boolean(invoice.client_snapshot && invoice.issuer_snapshot)
+  Boolean(invoice.client_snapshot && (invoice.issuer_snapshot || invoice.issuer_company != null))
+
+// Lists never read the archived issuer: it embeds the logo, up to a megabyte per row.
+const LIST_COLUMNS = [
+  'id', 'tenant_id', 'client_id', 'invoice_number', 'issue_date', 'due_date', 'status', 'notes', 'items',
+  'subtotal_amount', 'total_amount', 'currency', 'created_at', 'version', 'client_snapshot', 'issued_at',
+  'paid_at', 'tax_rate', 'tax_amount', 'paid_amount', 'discount_type', 'discount_value',
+  'line_discount_amount', 'discount_amount', 'quote_id', 'quote_number', 'po_reference', 'pdf_template',
+  'cancelled_at', 'cancel_reason', 'credit_note_number',
+  'issuer_company:issuer_snapshot->>company', 'client:clients(*)'
+].join(', ')
 
 const presentInvoice = (invoice, tenantId) => {
   // Immutable PDF snapshots may contain a full base64 logo. Keep those bytes on
   // the server: they are not needed by the invoice listing or editor.
+  const { issuer_company: _issuerCompany, ...record } = invoice
   const issuer = invoice.issuer_snapshot
   const { logo_base64: _embeddedLogo, ...publicIssuer } = issuer || {}
   const pdfAvailable = invoice.status === 'draft' || hasIssuedArchive(invoice)
   return {
-    ...invoice,
+    ...record,
     ...invoicePaymentSummary(invoice),
     ...(issuer && { issuer_snapshot: publicIssuer }),
     pdf_available: pdfAvailable,
@@ -38,14 +49,14 @@ const presentInvoice = (invoice, tenantId) => {
   }
 }
 const readInvoice = async (id, tenantId) => {
-  const { data, error } = await supabase.from('invoices').select('*, client:clients(*)')
+  const { data, error } = await db.from('invoices').select('*, client:clients(*)')
     .eq('id', id).eq('tenant_id', tenantId).maybeSingle()
   if (error) throw error
   return data
 }
 const getClient = async (clientId, tenantId) => {
   if (!clientId) return null
-  const { data, error } = await supabase.from('clients').select('*')
+  const { data, error } = await db.from('clients').select('*')
     .eq('id', clientId).eq('tenant_id', tenantId).maybeSingle()
   if (error) throw error
   if (!data) throw Object.assign(new Error('Client introuvable pour ce compte.'), { status: 400 })
@@ -53,14 +64,14 @@ const getClient = async (clientId, tenantId) => {
 }
 export const logoForPdf = async (profile, userId) => {
   if (!profile?.logo_url) return null
-  const bytes = await downloadStoredLogoBuffer(supabase, profile.logo_url, { userId })
+  const bytes = await downloadStoredLogoBuffer(db, profile.logo_url, { userId })
   if (!bytes) throw Object.assign(new Error('Le logo configuré est indisponible. Vérifiez le bucket et réimportez votre logo dans Entreprise.'), { status: 422 })
   return normalizeLogoImage(bytes)
 }
 export const issueSnapshot = async (invoice, req, client) => {
   if (invoice.status === 'draft') return {}
-  const logo = await logoForPdf(req.profile, req.user.id)
-  const { logo_url, ...issuer } = req.profile || {}
+  const logo = await logoForPdf(req.profile, req.profile?.logo_owner_id)
+  const { logo_url, logo_owner_id: _logoOwner, ...issuer } = req.profile || {}
   return {
     client_snapshot: client,
     issuer_snapshot: { ...issuer, logo_base64: logo?.toString('base64') ?? null },
@@ -76,15 +87,17 @@ export const listInvoices = async (req, res, next) => {
 		const searchTerm = req.query.search?.trim()
 		const statusFilter = req.query.status?.trim()?.toLowerCase()
 
-		let query = supabase
+		let query = db
 			.from('invoices')
-			.select('*, client:clients(*)', { count: 'exact' })
+			.select(LIST_COLUMNS, { count: 'exact' })
 			.eq('tenant_id', tenantId)
 
-    if (statusFilter === 'overdue') {
-      query = query.or(`status.eq.overdue,and(status.in.(sent,partially_paid),due_date.lt.${paymentBusinessDate()})`)
+    if (statusFilter === 'cancelled') {
+      query = query.not('cancelled_at', 'is', null)
+    } else if (statusFilter === 'overdue') {
+      query = query.is('cancelled_at', null).or(`status.eq.overdue,and(status.in.(sent,partially_paid),due_date.lt.${paymentBusinessDate()})`)
     } else if (statusFilter && statusFilter !== 'all') {
-			query = query.eq('status', statusFilter)
+			query = query.eq('status', statusFilter).is('cancelled_at', null)
 		}
 
     if (searchTerm) {
@@ -110,9 +123,9 @@ export const getTodoItems = async (req, res, next) => {
   try {
     const now = paymentBusinessDate()
     const upcoming = dayjs(now).add(7, 'day').format('YYYY-MM-DD')
-    const base = () => supabase.from('invoices')
+    const base = () => db.from('invoices')
       .select('id, invoice_number, status, due_date, issue_date, total_amount, paid_amount, currency, client_snapshot, client:clients(company_name, tenant_id)')
-      .eq('tenant_id', req.tenantId)
+      .eq('tenant_id', req.tenantId).is('cancelled_at', null)
     const queries = [
       base().in('status', ['sent', 'overdue', 'partially_paid']).lt('due_date', now).order('due_date', { ascending: true }).limit(5),
       base().in('status', ['sent', 'overdue', 'partially_paid']).gte('due_date', now).lte('due_date', upcoming).order('due_date', { ascending: true }).limit(5),
@@ -140,8 +153,9 @@ export const createInvoice = async (req, res, next) => {
     const client = await getClient(payload.client_id, req.tenantId)
     const totals = computeTotals(payload.items, payload.tax_rate, payload)
     const snapshots = await issueSnapshot(payload, req, client)
-    const { data, error } = await supabase.from('invoices').insert({
+    const { data, error } = await db.from('invoices').insert({
       ...payload, ...snapshots, tenant_id: req.tenantId,
+      created_by: req.user.id, ...(payload.status !== 'draft' && { issued_by: req.user.id }),
       invoice_number: generateInvoiceNumber(), subtotal_amount: totals.subtotal,
       tax_rate: totals.taxRate, tax_amount: totals.taxAmount, total_amount: totals.total, version: 0,
       discount_type: totals.discountType, discount_value: totals.discountValue,
@@ -150,6 +164,26 @@ export const createInvoice = async (req, res, next) => {
     if (error) throw error
     const saved = data.status === 'paid' ? await readInvoice(data.id, req.tenantId) : data
     res.status(201).json(presentInvoice(saved, req.tenantId))
+  } catch (error) { next(error) }
+}
+
+// A fresh draft with the same client and lines; amounts are recomputed.
+export const duplicateInvoice = async (req, res, next) => {
+  try {
+    const source = await readInvoice(req.params.id, req.tenantId)
+    if (!source) return res.status(404).json({ message: 'Facture introuvable.' })
+    const client = await getClient(source.client_id, req.tenantId)
+    const totals = computeTotals(source.items, source.tax_rate, source)
+    const { data, error } = await db.from('invoices').insert({
+      tenant_id: req.tenantId, created_by: req.user.id, client_id: client?.id ?? null, status: 'draft',
+      invoice_number: generateInvoiceNumber(), issue_date: paymentBusinessDate(), due_date: null,
+      items: source.items, notes: source.notes, currency: source.currency, pdf_template: source.pdf_template ?? 'classic', version: 0,
+      subtotal_amount: totals.subtotal, tax_rate: totals.taxRate, tax_amount: totals.taxAmount, total_amount: totals.total,
+      discount_type: totals.discountType, discount_value: totals.discountValue,
+      discount_amount: totals.discountAmount, line_discount_amount: totals.lineDiscountAmount
+    }).select('*, client:clients(*)').single()
+    if (error) throw error
+    res.status(201).json(presentInvoice(data, req.tenantId))
   } catch (error) { next(error) }
 }
 
@@ -176,9 +210,10 @@ export const updateInvoice = async (req, res, next) => {
         tax_amount: totals.taxAmount, total_amount: totals.total,
         discount_type: totals.discountType, discount_value: totals.discountValue,
         discount_amount: totals.discountAmount, line_discount_amount: totals.lineDiscountAmount,
-        ...await issueSnapshot(merged, req, client) }
+        ...await issueSnapshot(merged, req, client),
+        ...(merged.status !== 'draft' && { issued_by: req.user.id }) }
     }
-    const { data, error } = await supabase.from('invoices').update(updates)
+    const { data, error } = await db.from('invoices').update(updates)
       .eq('id', req.params.id).eq('tenant_id', req.tenantId).eq('version', existing.version)
       .select('*, client:clients(*)').maybeSingle()
     if (error) throw error
@@ -188,13 +223,27 @@ export const updateInvoice = async (req, res, next) => {
   } catch (error) { next(error) }
 }
 
+export const cancelInvoice = async (req, res, next) => {
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+    if (reason.length < 3 || reason.length > 500) {
+      return res.status(400).json({ message: 'Indiquez le motif de l’annulation (3 à 500 caractères).' })
+    }
+    const { error } = await db.rpc('cancel_kadi_invoice', {
+      p_tenant_id: req.tenantId, p_invoice_id: req.params.id, p_actor_id: req.user.id, p_reason: reason
+    })
+    if (error) throw error
+    res.json(presentInvoice(await readInvoice(req.params.id, req.tenantId), req.tenantId))
+  } catch (error) { next(error) }
+}
+
 export const deleteInvoice = async (req, res, next) => {
   try {
     const existing = await readInvoice(req.params.id, req.tenantId)
     if (!existing) return res.status(404).json({ message: 'Facture introuvable.' })
     if (existing.status !== 'draft') throw conflict('Seuls les brouillons peuvent être supprimés.')
     if (!Number.isInteger(existing.version)) throw Object.assign(new Error('Mise à jour de la base de données requise.'), { status: 503 })
-    const { data, error } = await supabase.from('invoices').delete().eq('id', req.params.id)
+    const { data, error } = await db.from('invoices').delete().eq('id', req.params.id)
       .eq('tenant_id', req.tenantId).eq('status', 'draft').eq('version', existing.version).select('id').maybeSingle()
     if (error) throw error
     if (!data) throw conflict('Cette facture a été modifiée entre-temps. Rechargez la page.')
@@ -315,9 +364,9 @@ export const getSummary = async (req, res, next) => {
     const records = []
     let offset = 0
     while (true) {
-      const { data, error } = await supabase.from('invoices')
+      const { data, error } = await db.from('invoices')
 		.select('id, total_amount, paid_amount, discount_amount, line_discount_amount, status, issue_date, paid_at, currency, items, client_id, client_snapshot, client:clients(company_name, tenant_id)')
-        .eq('tenant_id', tenantId).eq('currency', currency)
+        .eq('tenant_id', tenantId).eq('currency', currency).is('cancelled_at', null)
         .gte('issue_date', startDate.format('YYYY-MM-DD')).lte('issue_date', endDate.format('YYYY-MM-DD'))
         .order('id', { ascending: true }).range(offset, offset + 499)
       if (error) throw error
@@ -330,7 +379,7 @@ export const getSummary = async (req, res, next) => {
     const payments = []
     offset = 0
     while (true) {
-      const { data, error } = await supabase.from('invoice_payments')
+      const { data, error } = await db.from('invoice_payments')
         .select('id, amount, paid_on, is_legacy').eq('tenant_id', tenantId).eq('currency', currency)
         .is('voided_at', null).gte('paid_on', startDate.format('YYYY-MM-DD')).lte('paid_on', endDate.format('YYYY-MM-DD'))
         .order('id', { ascending: true }).range(offset, offset + 499)
@@ -417,30 +466,40 @@ export const getSummary = async (req, res, next) => {
 	}
 }
 
+export const buildInvoiceDocument = async (req) => {
+  let invoice = await readInvoice(req.params.id, req.tenantId)
+  if (!invoice) throw Object.assign(new Error('Facture introuvable.'), { status: 404 })
+  if (invoice.status !== 'draft' && !hasIssuedArchive(invoice)) {
+    throw Object.assign(new Error('Cette ancienne facture ne possède pas d’archive à l’émission. Faites vérifier son original avant de la réexporter.'), { status: 422 })
+  }
+  let payments = []
+  if (invoice.status !== 'draft') {
+    const { data, error } = await db.rpc('kadi_invoice_pdf_state', { p_tenant_id: req.tenantId, p_invoice_id: invoice.id })
+    if (error) throw error
+    if (!data?.invoice) throw Object.assign(new Error('Facture introuvable.'), { status: 404 })
+    invoice = data.invoice
+    payments = data.payments || []
+    if (!hasIssuedArchive(invoice)) throw Object.assign(new Error('Archive de facture indisponible.'), { status: 422 })
+  }
+  const issuer = invoice.issuer_snapshot || req.profile
+  const logoBuffer = invoice.issuer_snapshot
+    ? (issuer.logo_base64 ? Buffer.from(issuer.logo_base64, 'base64') : null)
+    : await logoForPdf(issuer, issuer?.logo_owner_id)
+  const isCreditNote = req.query?.document === 'credit-note'
+  if (isCreditNote && !invoice.cancelled_at) throw Object.assign(new Error('Aucun avoir pour cette facture.'), { status: 404 })
+  const presented = presentInvoice(invoice, req.tenantId)
+  const document = createInvoicePdf({ ...presented, payments }, issuer, logoBuffer,
+    { kind: isCreditNote ? 'credit' : 'invoice' })
+  const safeName = (isCreditNote ? invoice.credit_note_number : invoice.invoice_number).replace(/[^a-z0-9_-]/gi, '-')
+  const filename = `${isCreditNote ? 'avoir' : 'facture'}-${safeName}.pdf`
+  return { document, filename, invoice: { ...invoice, ...presented } }
+}
+
 export const streamInvoicePdf = async (req, res, next) => {
   try {
-    let invoice = await readInvoice(req.params.id, req.tenantId)
-    if (!invoice) return res.status(404).json({ message: 'Facture introuvable.' })
-    if (invoice.status !== 'draft' && !hasIssuedArchive(invoice)) {
-      throw Object.assign(new Error('Cette ancienne facture ne possède pas d’archive à l’émission. Faites vérifier son original avant de la réexporter.'), { status: 422 })
-    }
-    let payments = []
-    if (invoice.status !== 'draft') {
-      const { data, error } = await supabase.rpc('kadi_invoice_pdf_state', { p_tenant_id: req.tenantId, p_invoice_id: invoice.id })
-      if (error) throw error
-      if (!data?.invoice) return res.status(404).json({ message: 'Facture introuvable.' })
-      invoice = data.invoice
-      payments = data.payments || []
-      if (!hasIssuedArchive(invoice)) throw Object.assign(new Error('Archive de facture indisponible.'), { status: 422 })
-    }
-    const issuer = invoice.issuer_snapshot || req.profile
-    const logoBuffer = invoice.issuer_snapshot
-      ? (issuer.logo_base64 ? Buffer.from(issuer.logo_base64, 'base64') : null)
-      : await logoForPdf(issuer, req.user.id)
-    const doc = createInvoicePdf({ ...presentInvoice(invoice, req.tenantId), payments }, issuer, logoBuffer)
+    const { document: doc, filename } = await buildInvoiceDocument(req)
     res.setHeader('Content-Type', 'application/pdf')
-    const safeName = invoice.invoice_number.replace(/[^a-z0-9_-]/gi, '-')
-    res.setHeader('Content-Disposition', `attachment; filename="facture-${safeName}.pdf"`)
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
     res.setHeader('Cache-Control', 'private, no-store')
     doc.on('error', next)
     doc.pipe(res)

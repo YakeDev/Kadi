@@ -28,7 +28,7 @@ beforeEach(async () => {
       update: jest.fn((payload) => { operation = 'update'; updatePayload = payload; writes.push({ table, operation }); return query }),
       insert: jest.fn((payload) => { operation = 'insert'; updatePayload = payload; writes.push({ table, operation }); return query }),
       delete: jest.fn(() => { operation = 'delete'; writes.push({ table, operation }); return query }),
-      range: jest.fn(async (from, to) => { reads.push({ table, filters, ranges, from, to }); return { data: (table === 'invoice_payments' ? paymentRows : rows).filter((row) => filters.every(([key, value]) => row[key] === value) && ranges.every(([key, value, operator]) => operator === 'gte' ? row[key] >= value : row[key] <= value)).slice(from, to + 1), error: null } }),
+      range: jest.fn(async (from, to) => { reads.push({ table, filters, ranges, from, to }); return { data: (table === 'invoice_payments' ? paymentRows : rows).filter((row) => filters.every(([key, value]) => (row[key] ?? null) === value) && ranges.every(([key, value, operator]) => operator === 'gte' ? row[key] >= value : row[key] <= value)).slice(from, to + 1), error: null } }),
       maybeSingle: jest.fn(async () => {
         reads.push({ table, filters, operation })
         if (table === 'clients') return { data: draft().client, error: null }
@@ -38,7 +38,7 @@ beforeEach(async () => {
     }
     return query
   }), storage: { from: jest.fn() } }
-  await jest.doMock('../models/supabaseClient.js', () => ({ supabase: database }))
+  await jest.doMock('../models/platform.js', () => ({ db: database }))
   controller = await import('../controllers/invoiceController.js')
 })
 const invoke = async (name, body = {}) => {

@@ -3,7 +3,7 @@ import { sanitizePaymentPayload, sanitizePaymentVoid } from '../utils/validation
 import { invoicePaymentSummary, paymentBusinessDate } from '../utils/payments.js'
 
 const database = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
-vi.mock('../models/supabaseClient.js', () => ({ supabase: database }))
+vi.mock('../models/platform.js', () => ({ db: database }))
 import { recordPayment, voidPayment } from '../controllers/paymentController.js'
 
 const key = '11111111-1111-4111-8111-111111111111'

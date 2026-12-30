@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 
-const migrations = (await readdir(new URL('../../supabase/migrations/', import.meta.url))).sort()
-const migration = async (name) => readFile(new URL(`../../supabase/migrations/${migrations.find((file) => file.includes(name))}`, import.meta.url), 'utf8')
+const migrations = (await readdir(new URL('../../database/migrations/', import.meta.url))).sort()
+const migration = async (name) => readFile(new URL(`../../database/migrations/${migrations.find((file) => file.includes(name))}`, import.meta.url), 'utf8')
 const uid1 = '11111111-1111-4111-8111-111111111111'
 const uid2 = '22222222-2222-4222-8222-222222222222'
 const t1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

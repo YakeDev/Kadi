@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import {
 	LayoutDashboard,
 	FileText,
@@ -66,13 +66,13 @@ const Sidebar = () => {
 						Besoin d&apos;aide ?
 					</p>
 					<p className='mt-1 text-xs text-[var(--text-muted)]'>
-						Consultez la base de connaissance pour les bonnes pratiques Kadi.
+						Devis, factures, paiements et équipe : les réponses courantes.
 					</p>
-					<a
-						href='https://help.kadi.app'
+					<Link
+						to='/aide'
 						className='mt-3 inline-flex text-xs font-semibold text-[var(--primary)] hover:underline'>
-						Ouvrir la documentation →
-					</a>
+						Ouvrir l’aide →
+					</Link>
 				</div>
 			</div>
 		</aside>

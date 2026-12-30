@@ -23,6 +23,9 @@ import { getInvoiceTotals } from '../utils/invoiceTotals.js'
 import InvoiceLineEditor from './InvoiceLineEditor.jsx'
 import InvoiceSummary from './InvoiceSummary.jsx'
 import { useModalFocus } from '../hooks/useModalFocus.js'
+import ConfirmDialog from './ConfirmDialog.jsx'
+import { getActiveCompany } from '../services/company.js'
+import { paymentDateToday } from '../utils/payments.js'
 import './invoice-editor.css'
 import { clearInvoiceDraft, invoiceDraftKey, readInvoiceDraft, writeInvoiceDraft } from '../utils/invoiceDraft.js'
 
@@ -41,7 +44,7 @@ const normalizeInvoiceForForm = (invoice, fallbackClientId) => {
   if (!invoice) {
     return {
       client_id: fallbackClientId || '',
-      issue_date: new Date().toISOString().slice(0, 10),
+      issue_date: paymentDateToday(),
       due_date: '',
       status: 'draft',
       notes: '',
@@ -69,7 +72,7 @@ const normalizeInvoiceForForm = (invoice, fallbackClientId) => {
 
   return {
     client_id: invoice.client_id ?? fallbackClientId ?? '',
-    issue_date: invoice.issue_date ?? new Date().toISOString().slice(0, 10),
+    issue_date: invoice.issue_date ?? paymentDateToday(),
     due_date: invoice.due_date ?? '',
     status: invoice.status ?? 'draft',
     notes: invoice.notes ?? '',
@@ -97,7 +100,7 @@ const InvoiceEditor = ({
   const isQuote = documentType === 'quote'
   const endpoint = isQuote ? '/quotes' : '/invoices'
   const { profile: companyProfile, user } = useAuth()
-  const draftKey = variant === 'page' ? invoiceDraftKey(user?.id, invoice)?.replace('invoice-draft', isQuote ? 'quote-draft' : 'invoice-draft') : null
+  const draftKey = variant === 'page' ? invoiceDraftKey(user?.id && [user.id, getActiveCompany()].filter(Boolean).join(':'), invoice)?.replace('invoice-draft', isQuote ? 'quote-draft' : 'invoice-draft') : null
   const skipDraftSave = useRef(false)
   const [form, setForm] = useState(() => normalizeInvoiceForForm(readInvoiceDraft(draftKey) || invoice, defaultClientId))
   const savedFormSignature = useRef(JSON.stringify(normalizeInvoiceForForm(invoice, defaultClientId)))
@@ -136,10 +139,21 @@ const InvoiceEditor = ({
     return () => window.removeEventListener('beforeunload', warnBeforeUnload)
   }, [draftKey, isDirty])
 
+  // A client found through search may not be in the first page passed as props.
+  const [pickedClient, setPickedClient] = useState(null)
+  const [isAIConfirmOpen, setIsAIConfirmOpen] = useState(false)
+  const [fetchedClient, setFetchedClient] = useState(null)
   const selectedClient = useMemo(
-    () => clients.find((client) => client.id === form.client_id) || null,
-    [clients, form.client_id]
+    () => [...clients, pickedClient, fetchedClient, invoice?.client].find((client) => client && client.id === form.client_id) || null,
+    [clients, pickedClient, fetchedClient, invoice, form.client_id]
   )
+  useEffect(() => {
+    // A restored tab draft can reference a client that is not loaded yet.
+    if (!form.client_id || selectedClient) return
+    let active = true
+    api.get(`/clients/${form.client_id}`).then((response) => { if (active && response?.data?.id) setFetchedClient(response.data) }).catch(() => {})
+    return () => { active = false }
+  }, [form.client_id, selectedClient])
 
   const updateField = (field, value) => {
     if (field === 'currency') {
@@ -275,11 +289,19 @@ const InvoiceEditor = ({
     }
   }
 
-  const handleAIGenerate = async () => {
+  const hasTypedContent = Boolean(form.notes.trim()) ||
+    form.items.some((item) => item.title?.trim() || item.description?.trim() || Number(item.unitPrice))
+
+  const handleAIGenerate = async ({ confirmed = false } = {}) => {
     if (!aiPrompt) {
       notifyError('Veuillez saisir une instruction texte pour l’IA.')
       return
     }
+    if (hasTypedContent && confirmed !== true) {
+      setIsAIConfirmOpen(true)
+      return
+    }
+    setIsAIConfirmOpen(false)
     setIsGenerating(true)
     try {
       const { data } = await api.post('/ai/facture', { texte: aiPrompt })
@@ -291,7 +313,7 @@ const InvoiceEditor = ({
         issue_date: data.issue_date || prev.issue_date,
         due_date: data.due_date || prev.due_date,
         status: data.status || prev.status,
-        notes: data.notes || '',
+        notes: data.notes || prev.notes,
         items: data.items?.length
           ? data.items.map((line) => ({
               catalogItemId: line.catalogItemId ?? line.catalog_item_id ?? null,
@@ -364,7 +386,7 @@ const InvoiceEditor = ({
               <div id='invoice-ai' className='invoice-ai' hidden={!isAIOpen}>
                 <label htmlFor='ia-prompt'>Décrire la facture (facultatif)</label>
                 <textarea id='ia-prompt' maxLength={4000} value={aiPrompt} onChange={(event) => setAiPrompt(event.target.value)} placeholder='Décrivez votre facture…' className='textarea' rows={2} />
-                <button type='button' className='btn-secondary' onClick={handleAIGenerate} disabled={isGenerating || isSubmitting}>
+                <button type='button' className='btn-secondary' onClick={() => handleAIGenerate()} disabled={isGenerating || isSubmitting}>
                   {isGenerating ? <Loader2 aria-hidden='true' className='h-4 w-4 animate-spin' /> : <Sparkles aria-hidden='true' className='h-4 w-4' />}
                   {isGenerating ? 'Génération…' : 'Générer via IA'}
                 </button>
@@ -426,7 +448,11 @@ const InvoiceEditor = ({
           <InvoicePreview documentType={documentType} company={companyProfile} client={selectedClient} invoice={isQuote ? { ...form, quote_number: invoice?.quote_number } : form} maxItems={Infinity} />
         </div>
       </div> : null}
-      <ClientPickerModal isOpen={isClientPickerOpen} onClose={() => setIsClientPickerOpen(false)} onSelect={(client) => { updateField('client_id', client.id); setIsClientPickerOpen(false) }} />
+      <ClientPickerModal isOpen={isClientPickerOpen} onClose={() => setIsClientPickerOpen(false)} onSelect={(client) => { setPickedClient(client); updateField('client_id', client.id); setIsClientPickerOpen(false) }} />
+      {isAIConfirmOpen ? <ConfirmDialog title='Remplacer votre saisie ?' confirmLabel='Remplacer par le brouillon IA'
+        onConfirm={() => handleAIGenerate({ confirmed: true })} onCancel={() => setIsAIConfirmOpen(false)}>
+        <p>Les lignes déjà saisies seront remplacées par celles proposées par l’IA.</p>
+      </ConfirmDialog> : null}
       <CatalogPickerModal isOpen={catalogPicker.open} onClose={() => setCatalogPicker({ open: false, index: null })} onSelect={handleCatalogPickerSelect} />
     </>
   )

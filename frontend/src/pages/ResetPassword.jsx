@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.jsx'
 
 export default function ResetPassword() {
-  const { session, isLoading, resetPassword } = useAuth()
+  const { isLoading, resetPassword } = useAuth()
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const token = searchParams.get('token')
   const submit = async (event) => {
     event.preventDefault()
     if (password.length < 8 || password !== confirmation) {
@@ -18,7 +20,7 @@ export default function ResetPassword() {
     setPending(true)
     setError('')
     try {
-      await resetPassword(password)
+      await resetPassword(password, token)
       navigate('/login?passwordUpdated=1', { replace: true })
     } catch (failure) {
       setError(failure.message || 'Ce lien est expiré. Demandez un nouveau lien.')
@@ -29,7 +31,7 @@ export default function ResetPassword() {
     <main className='flex min-h-screen items-center justify-center bg-[var(--bg-base)] p-6'>
       <div className='card w-full max-w-md space-y-5 p-6'>
         <h1 className='text-xl font-semibold'>Nouveau mot de passe</h1>
-        {!session ? (
+        {!token ? (
           <p role='alert'>Ce lien est invalide, expiré ou déjà utilisé. Demandez un nouveau lien depuis la page de connexion.</p>
         ) : (
           <form onSubmit={submit} className='space-y-4'>

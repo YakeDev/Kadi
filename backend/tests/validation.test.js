@@ -1,5 +1,6 @@
 import { vi as jest } from 'vitest'
 import request from 'supertest'
+import { membershipQuery } from './helpers/membership.js'
 
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'test-key'
 
@@ -59,15 +60,15 @@ describe('Validation des payloads métier', () => {
         }
       },
       from: jest.fn((table) => {
-        if (table === 'profiles') {
-          return profilesQuery
+        if (table === 'memberships') {
+          return membershipQuery()
         }
         return unexpectedTable(table)
       })
     }
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 
@@ -80,7 +81,7 @@ describe('Validation des payloads métier', () => {
       insert: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(),
       single: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: '000123' }, error: null })
     }
-    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : profilesQuery)
+    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : membershipQuery())
     const response = await request(app).post('/api/clients').set('Authorization', 'Bearer token')
       .send({ company_name: ' Acme ', nif: ' 000123 ', national_id: ' 01-ABC ', rccm: '' })
     expect(response.status).toBe(201)
@@ -90,9 +91,9 @@ describe('Validation des payloads métier', () => {
   test('clears an identifier with a tenant-scoped update and leaves omitted fields unchanged', async () => {
     const clients = {
       update: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: null }, error: null })
+      maybeSingle: jest.fn().mockResolvedValue({ data: { id: 'client-1', nif: null }, error: null })
     }
-    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : profilesQuery)
+    supabaseMock.from.mockImplementation(table => table === 'clients' ? clients : membershipQuery())
     const response = await request(app).patch('/api/clients/client-1').set('Authorization', 'Bearer token').send({ nif: '' })
     expect(response.status).toBe(200)
     expect(clients.update).toHaveBeenCalledWith({ nif: null })
@@ -148,8 +149,16 @@ describe("Génération d'identifiant de facture", () => {
     const first = generateInvoiceNumber()
     const second = generateInvoiceNumber()
 
-    expect(first).toMatch(/^FAC-\d{8}-[A-F0-9]{8}$/)
-    expect(second).toMatch(/^FAC-\d{8}-[A-F0-9]{8}$/)
+    expect(first).toMatch(/^BRO-\d{8}-[A-F0-9]{8}$/)
+    expect(second).toMatch(/^BRO-\d{8}-[A-F0-9]{8}$/)
     expect(first).not.toBe(second)
+  })
+})
+
+describe('Types de client', () => {
+  test('a client is a person or an organisation, nothing else', async () => {
+    const { sanitizeClientPayload } = await import('../utils/validation.js')
+    expect(sanitizeClientPayload({ company_name: 'Jeanne', client_type: 'person' }).client_type).toBe('person')
+    expect(() => sanitizeClientPayload({ company_name: 'X', client_type: 'admin' })).toThrow('Type de client invalide')
   })
 })

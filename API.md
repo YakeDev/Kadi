@@ -1,14 +1,23 @@
 # API.md – Documentation des endpoints REST de KADI
 
 Ce document décrit toutes les **routes API REST** exposées par le backend de KADI.  
-Chaque requête doit être accompagnée d’un **token Bearer** (issu de Supabase) afin de garantir l’isolation multi‑tenant.
+Chaque requête doit être accompagnée d’un **token Bearer** (délivré par l’API à la connexion) afin de garantir l’isolation multi‑tenant.
 
 ---
 
 ## Authentification
 
-Le frontend web authentifie désormais l’utilisateur directement avec le client **Supabase JS**.  
-Le backend reste responsable de l’inscription, du profil entreprise, des emails transactionnels et des routes métier protégées par le token Bearer Supabase.
+Toute l’authentification passe par l’API.
+
+| Route | Rôle |
+|---|---|
+| `POST /api/auth/login` `{email, password}` | ouvre une session `{access_token, refresh_token, expires_at, user}` |
+| `POST /api/auth/refresh` `{refresh_token}` | renouvelle la session |
+| `POST /api/auth/logout` | ferme la session |
+| `POST /api/auth/verify` `{token}` | confirme l’email depuis le lien reçu et ouvre une session |
+| `POST /api/auth/password/reset` `{token, password}` | nouveau mot de passe depuis le lien reçu ; ferme les autres sessions |
+| `POST /api/auth/logo` `{data, filename}` | envoi d’un logo (PNG, JPEG, WebP, 1 Mo) |
+| `GET /api/files/…` | lecture d’un fichier par lien signé |
 
 ### `POST /api/auth/signup`
 Inscription d’un nouvel utilisateur (email + mot de passe) et création du profil entreprise.
@@ -40,8 +49,7 @@ Inscription d’un nouvel utilisateur (email + mot de passe) et création du pro
 ---
 
 ### `POST /api/auth/login`
-Compatibilité legacy. Cette route n’est pas utilisée par le frontend web actuel.
-Connexion utilisateur via Supabase.
+Connexion.
 
 **Body JSON :**
 ```json
@@ -64,7 +72,6 @@ Connexion utilisateur via Supabase.
 ---
 
 ### `POST /api/auth/logout`
-Compatibilité legacy. Cette route n’est pas utilisée par le frontend web actuel.
 Déconnexion. Répond `204 No Content`.
 
 ---
@@ -112,7 +119,7 @@ Déclenche l’envoi d’un email sécurisé pour réinitialiser le mot de passe
 
 ### `POST /api/auth/profile`
 Seuls `company`, `tagline`, `logo_url`, `manager_name`, `address`, `city`, `state`, `national_id`, `rccm`, `nif`, `phone`, `website` sont acceptés.
-Le champ `logo_url`, lorsqu'il est envoyé, doit être un chemin interne du bucket Supabase de l'utilisateur connecté, jamais une URL externe.
+Le champ `logo_url`, lorsqu'il est envoyé, doit être le chemin d’un fichier envoyé par l'utilisateur connecté, jamais une URL externe.
 Création ou mise à jour du profil d’entreprise associé à l’utilisateur connecté.
 
 **Body JSON :**
@@ -378,3 +385,26 @@ Permet de vérifier l’état du backend.
 
 **Auteur :** Eric Kay (@EricayStudio)  
 **Dernière mise à jour :** Octobre 2025
+
+---
+
+## Entreprises, équipes et données
+
+Toutes les routes métier acceptent l’en-tête `X-Kadi-Tenant` pour choisir l’entreprise active (à défaut, la plus ancienne). Un membre en lecture seule reçoit `403` sur les écritures.
+
+| Route | Rôle | Effet |
+|---|---|---|
+| `GET /api/companies` · `POST /api/companies` | compte | lister, créer une entreprise |
+| `GET /api/companies/members` | membre | équipe (invitations visibles du propriétaire) |
+| `PATCH/DELETE /api/companies/members/:userId` | propriétaire (ou soi-même pour quitter) | rôle, retrait |
+| `POST/DELETE /api/companies/invitations` | propriétaire | inviter, annuler |
+| `GET /api/companies/invitations/mine` · `POST …/:id/accept` | compte confirmé | rejoindre |
+| `POST /api/invoices/:id/cancel` `{reason}` | gestionnaire | annuler par avoir |
+| `POST /api/invoices/:id/duplicate` | gestionnaire | nouveau brouillon |
+| `POST /api/invoices/:id/send` `{kind: "invoice"\|"reminder"}` | gestionnaire | email avec PDF |
+| `GET /api/invoices/pdf/:id?document=credit-note` | membre | PDF de l’avoir |
+| `GET /api/invoices/:id/payments/:paymentId/receipt` | membre | reçu PDF |
+| `DELETE /api/quotes/:id` | gestionnaire | supprimer un devis non converti |
+| `GET /api/data/export/{invoices,payments,clients}.csv` | membre | export (`?client_id=` pour un relevé) |
+| `POST /api/data/import/{clients,products}` `{csv}` | gestionnaire | import (500 lignes, tout ou rien) |
+| `GET /api/data/account` · `POST /api/data/account/delete` `{password}` | compte | export complet, suppression |

@@ -1,0 +1,111 @@
+# Coolify deployment (build pack "Docker Compose"), see docs/VPS.md.
+# No port is published: Coolify's proxy serves the "web" service over HTTPS.
+services:
+  web:
+    build: { context: ., dockerfile: deploy/web.Dockerfile }
+    environment:
+      - SERVICE_URL_WEB_80
+    depends_on: [api]
+    restart: unless-stopped
+
+  api:
+    build: { context: ., dockerfile: deploy/api.Dockerfile }
+    environment:
+      - PORT=4000
+      - APP_URL=${SERVICE_URL_WEB}
+      - PUBLIC_URL=${SERVICE_URL_WEB}
+      - ALLOWED_ORIGINS=${SERVICE_URL_WEB}
+      # Coolify's proxy, then nginx.
+      - TRUST_PROXY=2
+      - DATABASE_URL=postgresql://kadi:${SERVICE_PASSWORD_POSTGRES}@db:5432/kadi
+      - POSTGREST_URL=http://rest:3000
+      - POSTGREST_DB_PASSWORD=${SERVICE_PASSWORD_REST}
+      - POSTGREST_JWT_SECRET=${SERVICE_PASSWORD_64_REST}
+      - AUTH_SECRET=${SERVICE_PASSWORD_64_AUTH}
+      - STORAGE_DIR=/data/files
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - MAIL_FROM_NAME=${MAIL_FROM_NAME:-Kadi}
+      - OPENAI_ENABLED=${OPENAI_ENABLED:-false}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5}
+    volumes:
+      - kadi-files:/data/files
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Turns the database into the internal data API used by "api" only.
+  rest:
+    image: postgrest/postgrest:v12.2.12
+    environment:
+      - PGRST_DB_URI=postgresql://authenticator:${SERVICE_PASSWORD_REST}@db:5432/kadi
+      - PGRST_DB_SCHEMAS=public
+      - PGRST_DB_ANON_ROLE=anon
+      - PGRST_DB_MAX_ROWS=1000
+      - PGRST_JWT_SECRET=${SERVICE_PASSWORD_64_REST}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=kadi
+      - POSTGRES_DB=kadi
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+    volumes:
+      - kadi-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kadi -d kadi"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Daily database dump and copy of the uploaded files, kept 14 days.
+  backup:
+    image: postgres:16-alpine
+    environment:
+      - PGHOST=db
+      - PGUSER=kadi
+      - PGDATABASE=kadi
+      - PGPASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - TZ=Africa/Lubumbashi
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - kadi-files:/data/files:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until [ "$$(psql -tAc "SELECT to_regclass('kadi_migrations.applied') IS NOT NULL" 2>/dev/null)" = t ]; do sleep 30; done
+        umask 077
+        while true; do
+          d=$$(date +%Y%m%d-%H%M)
+          if pg_dump -Fc -f /backups/kadi-$$d.dump.part && tar -czf /backups/kadi-files-$$d.tar.gz -C /data files &&
+             mv /backups/kadi-$$d.dump.part /backups/kadi-$$d.dump; then
+            echo "Sauvegarde OK : $$d"
+            find /backups -name 'kadi-*' -mtime +14 -delete
+            sleep 86400
+          else
+            echo "ECHEC de la sauvegarde, nouvel essai dans 10 minutes"
+            rm -f /backups/kadi-$$d.*
+            sleep 600
+          fi
+        done
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'kadi-*.dump' -mmin -1500 | grep -q ."]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  kadi-db:
+  kadi-files:
