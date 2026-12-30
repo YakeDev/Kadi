@@ -9,6 +9,7 @@ export const invoicePaymentSummary = (invoice) => {
   const totalCents = Math.round(Number(invoice.total_amount || 0) * 100)
   // Compatibility for historical fixtures/older API records; the migration sets every row.
   const paidCents = Math.round(Number(invoice.paid_amount ?? (invoice.status === 'paid' ? invoice.total_amount : 0)) * 100)
+  if (invoice.cancelled_at) return { paid_amount: paidCents / 100, balance_due: 0, is_overdue: false }
   return {
     paid_amount: paidCents / 100,
     balance_due: Math.max(0, totalCents - paidCents) / 100,

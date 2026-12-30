@@ -431,7 +431,8 @@ export const sanitizeProductPayload = (body = {}, { partial = false } = {}) => {
 export const generateInvoiceNumber = () => {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '')
   const randomPart = randomBytes(4).toString('hex').toUpperCase()
-  return `FAC-${datePart}-${randomPart}`
+  // Provisional: the database assigns the continuous number at issue time.
+  return `BRO-${datePart}-${randomPart}`
 }
 
 export const sanitizePaymentPayload = (body) => {

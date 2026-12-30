@@ -27,6 +27,7 @@ const LIST_COLUMNS = [
   'subtotal_amount', 'total_amount', 'currency', 'created_at', 'version', 'client_snapshot', 'issued_at',
   'paid_at', 'tax_rate', 'tax_amount', 'paid_amount', 'discount_type', 'discount_value',
   'line_discount_amount', 'discount_amount', 'quote_id', 'quote_number', 'po_reference', 'pdf_template',
+  'cancelled_at', 'cancel_reason', 'credit_note_number',
   'issuer_company:issuer_snapshot->>company', 'client:clients(*)'
 ].join(', ')
 
@@ -91,10 +92,12 @@ export const listInvoices = async (req, res, next) => {
 			.select(LIST_COLUMNS, { count: 'exact' })
 			.eq('tenant_id', tenantId)
 
-    if (statusFilter === 'overdue') {
-      query = query.or(`status.eq.overdue,and(status.in.(sent,partially_paid),due_date.lt.${paymentBusinessDate()})`)
+    if (statusFilter === 'cancelled') {
+      query = query.not('cancelled_at', 'is', null)
+    } else if (statusFilter === 'overdue') {
+      query = query.is('cancelled_at', null).or(`status.eq.overdue,and(status.in.(sent,partially_paid),due_date.lt.${paymentBusinessDate()})`)
     } else if (statusFilter && statusFilter !== 'all') {
-			query = query.eq('status', statusFilter)
+			query = query.eq('status', statusFilter).is('cancelled_at', null)
 		}
 
     if (searchTerm) {
@@ -122,7 +125,7 @@ export const getTodoItems = async (req, res, next) => {
     const upcoming = dayjs(now).add(7, 'day').format('YYYY-MM-DD')
     const base = () => supabase.from('invoices')
       .select('id, invoice_number, status, due_date, issue_date, total_amount, paid_amount, currency, client_snapshot, client:clients(company_name, tenant_id)')
-      .eq('tenant_id', req.tenantId)
+      .eq('tenant_id', req.tenantId).is('cancelled_at', null)
     const queries = [
       base().in('status', ['sent', 'overdue', 'partially_paid']).lt('due_date', now).order('due_date', { ascending: true }).limit(5),
       base().in('status', ['sent', 'overdue', 'partially_paid']).gte('due_date', now).lte('due_date', upcoming).order('due_date', { ascending: true }).limit(5),
@@ -152,6 +155,7 @@ export const createInvoice = async (req, res, next) => {
     const snapshots = await issueSnapshot(payload, req, client)
     const { data, error } = await supabase.from('invoices').insert({
       ...payload, ...snapshots, tenant_id: req.tenantId,
+      created_by: req.user.id, ...(payload.status !== 'draft' && { issued_by: req.user.id }),
       invoice_number: generateInvoiceNumber(), subtotal_amount: totals.subtotal,
       tax_rate: totals.taxRate, tax_amount: totals.taxAmount, total_amount: totals.total, version: 0,
       discount_type: totals.discountType, discount_value: totals.discountValue,
@@ -186,7 +190,8 @@ export const updateInvoice = async (req, res, next) => {
         tax_amount: totals.taxAmount, total_amount: totals.total,
         discount_type: totals.discountType, discount_value: totals.discountValue,
         discount_amount: totals.discountAmount, line_discount_amount: totals.lineDiscountAmount,
-        ...await issueSnapshot(merged, req, client) }
+        ...await issueSnapshot(merged, req, client),
+        ...(merged.status !== 'draft' && { issued_by: req.user.id }) }
     }
     const { data, error } = await supabase.from('invoices').update(updates)
       .eq('id', req.params.id).eq('tenant_id', req.tenantId).eq('version', existing.version)
@@ -195,6 +200,20 @@ export const updateInvoice = async (req, res, next) => {
     if (!data) throw conflict('Cette facture a été modifiée entre-temps. Rechargez la page.')
     const saved = data.status === 'paid' ? await readInvoice(data.id, req.tenantId) : data
     res.json(presentInvoice(saved, req.tenantId))
+  } catch (error) { next(error) }
+}
+
+export const cancelInvoice = async (req, res, next) => {
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+    if (reason.length < 3 || reason.length > 500) {
+      return res.status(400).json({ message: 'Indiquez le motif de l’annulation (3 à 500 caractères).' })
+    }
+    const { error } = await supabase.rpc('cancel_kadi_invoice', {
+      p_tenant_id: req.tenantId, p_invoice_id: req.params.id, p_actor_id: req.user.id, p_reason: reason
+    })
+    if (error) throw error
+    res.json(presentInvoice(await readInvoice(req.params.id, req.tenantId), req.tenantId))
   } catch (error) { next(error) }
 }
 
@@ -327,7 +346,7 @@ export const getSummary = async (req, res, next) => {
     while (true) {
       const { data, error } = await supabase.from('invoices')
 		.select('id, total_amount, paid_amount, discount_amount, line_discount_amount, status, issue_date, paid_at, currency, items, client_id, client_snapshot, client:clients(company_name, tenant_id)')
-        .eq('tenant_id', tenantId).eq('currency', currency)
+        .eq('tenant_id', tenantId).eq('currency', currency).is('cancelled_at', null)
         .gte('issue_date', startDate.format('YYYY-MM-DD')).lte('issue_date', endDate.format('YYYY-MM-DD'))
         .order('id', { ascending: true }).range(offset, offset + 499)
       if (error) throw error
@@ -447,10 +466,13 @@ export const streamInvoicePdf = async (req, res, next) => {
     const logoBuffer = invoice.issuer_snapshot
       ? (issuer.logo_base64 ? Buffer.from(issuer.logo_base64, 'base64') : null)
       : await logoForPdf(issuer, issuer?.logo_owner_id)
-    const doc = createInvoicePdf({ ...presentInvoice(invoice, req.tenantId), payments }, issuer, logoBuffer)
+    const isCreditNote = req.query?.document === 'credit-note'
+    if (isCreditNote && !invoice.cancelled_at) return res.status(404).json({ message: 'Aucun avoir pour cette facture.' })
+    const doc = createInvoicePdf({ ...presentInvoice(invoice, req.tenantId), payments }, issuer, logoBuffer,
+      { kind: isCreditNote ? 'credit' : 'invoice' })
     res.setHeader('Content-Type', 'application/pdf')
-    const safeName = invoice.invoice_number.replace(/[^a-z0-9_-]/gi, '-')
-    res.setHeader('Content-Disposition', `attachment; filename="facture-${safeName}.pdf"`)
+    const safeName = (isCreditNote ? invoice.credit_note_number : invoice.invoice_number).replace(/[^a-z0-9_-]/gi, '-')
+    res.setHeader('Content-Disposition', `attachment; filename="${isCreditNote ? 'avoir' : 'facture'}-${safeName}.pdf"`)
     res.setHeader('Cache-Control', 'private, no-store')
     doc.on('error', next)
     doc.pipe(res)

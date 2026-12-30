@@ -149,8 +149,8 @@ describe("Génération d'identifiant de facture", () => {
     const first = generateInvoiceNumber()
     const second = generateInvoiceNumber()
 
-    expect(first).toMatch(/^FAC-\d{8}-[A-F0-9]{8}$/)
-    expect(second).toMatch(/^FAC-\d{8}-[A-F0-9]{8}$/)
+    expect(first).toMatch(/^BRO-\d{8}-[A-F0-9]{8}$/)
+    expect(second).toMatch(/^BRO-\d{8}-[A-F0-9]{8}$/)
     expect(first).not.toBe(second)
   })
 })

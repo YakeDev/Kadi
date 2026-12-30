@@ -47,7 +47,7 @@ export const sanitizeConversion = (body) => {
   if (!poReference && !payment) throw invalid('Un acompte reçu ou une référence PO est obligatoire.')
   return { idempotency_key: payload.idempotency_key, version: payload.version, issue_date: issueDate, due_date: dueDate, po_reference: poReference, payment }
 }
-export const generateQuoteNumber = () => `DEV-${new Date().toISOString().slice(0,10).replace(/-/gu,'')}-${randomBytes(4).toString('hex').toUpperCase()}`
+export const generateQuoteNumber = () => `AUTO-${new Date().toISOString().slice(0,10).replace(/-/gu,'')}-${randomBytes(4).toString('hex').toUpperCase()}`
 export const quoteTotals = (totals) => ({ subtotal_amount: totals.subtotal, tax_rate: totals.taxRate, tax_amount: totals.taxAmount,
   total_amount: totals.total, discount_type: totals.discountType, discount_value: totals.discountValue,
   line_discount_amount: totals.lineDiscountAmount, discount_amount: totals.discountAmount })

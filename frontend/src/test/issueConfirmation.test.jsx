@@ -32,3 +32,12 @@ test('a draft can be deleted after confirmation, and cancelling keeps it', async
   fireEvent.click(screen.getByRole('button', { name: 'Supprimer' }))
   await waitFor(() => expect(mocks.delete).toHaveBeenCalledWith('/invoices/d1'))
 })
+
+test('an unpaid issued invoice is cancelled by a credit note with a reason', async () => {
+  mocks.post = vi.fn().mockResolvedValue({})
+  mocks.get.mockResolvedValue({ data: { data: [{ ...draft, status: 'sent', paid_amount: 0 }], pagination: { page: 1, pageSize: 10, total: 1, totalPages: 1 } } })
+  await open('Annuler la facture FAC-1')
+  fireEvent.change(screen.getByLabelText('Motif de l’annulation'), { target: { value: 'Mauvais client' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Créer l’avoir' }))
+  await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/invoices/d1/cancel', { reason: 'Mauvais client' }))
+})

@@ -5,6 +5,7 @@ import {
   createInvoice,
   updateInvoice,
   deleteInvoice,
+  cancelInvoice,
   getSummary,
   getTodoItems,
   streamInvoicePdf
@@ -26,6 +27,7 @@ router.post('/:id/payments', recordPayment)
 router.post('/:id/payments/:paymentId/void', voidPayment)
 router.get('/:id', getInvoice)
 router.post('/', createInvoice)
+router.post('/:id/cancel', cancelInvoice)
 router.patch('/:id', updateInvoice)
 router.delete('/:id', deleteInvoice)
 

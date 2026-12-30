@@ -48,7 +48,7 @@ export const createQuote = async(req,res,next)=>{
     const {quote}=sanitizeQuote(req.body)
     const totals=validateQuote(quote)
     const client=await clientFor(quote.client_id,req.tenantId)
-    const {data,error}=await supabase.from('quotes').insert({...quote,...quoteTotals(totals),tenant_id:req.tenantId,quote_number:generateQuoteNumber(),client_label:client.company_name}).select('*, client:clients(*)').single()
+    const {data,error}=await supabase.from('quotes').insert({...quote,...quoteTotals(totals),tenant_id:req.tenantId,created_by:req.user.id,quote_number:generateQuoteNumber(),client_label:client.company_name}).select('*, client:clients(*)').single()
     if(error)throw error
     res.status(201).json(present(data,req.tenantId))
   }catch(error){next(error)}
