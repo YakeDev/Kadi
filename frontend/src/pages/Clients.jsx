@@ -22,6 +22,7 @@ import Pagination from '../components/Pagination.jsx'
 import { isNativeAndroid } from '../native/platform.js'
 import { NativeCollection, NativeEmpty } from '../native/NativeCollection.jsx'
 import ClientIdentifiers from '../components/ClientIdentifiers.jsx'
+import { downloadFile } from '../utils/fileDownload.js'
 import { clientIdentifierFields } from '../constants/clientIdentifiers.js'
 import { useModalFocus } from '../hooks/useModalFocus.js'
 
@@ -448,6 +449,14 @@ const Clients = () => {
                         >
                           <Trash2 className='mr-2 h-4 w-4' />
                           Supprimer
+                        </button>
+                        <button
+                          type='button'
+                          onClick={() => downloadFile(`/data/export/invoices.csv?client_id=${client.id}`, 'releve-client.csv').catch((error) => showErrorToast(toast.error, error))}
+                          className='btn-ghost h-9 px-3 text-xs font-semibold'
+                          aria-label={`Télécharger le relevé de ${client.company_name}`}
+                        >
+                          Relevé
                         </button>
                       </div>
                     </td>

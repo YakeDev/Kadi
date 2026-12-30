@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users } from 'lucide-react'
+import { Database, Users } from 'lucide-react'
 import { api } from '../services/api.js'
 import { getActiveCompany, roleLabels, switchCompany } from '../services/company.js'
 
@@ -28,6 +28,9 @@ const CompanySwitcher = ({ onNavigate }) => {
       ) : null}
       <Link to='/equipe' onClick={onNavigate} className='flex min-h-11 items-center gap-2 text-sm text-[var(--text-dark)]'>
         <Users aria-hidden='true' className='h-4 w-4' />Équipe et entreprises
+      </Link>
+      <Link to='/donnees' onClick={onNavigate} className='flex min-h-11 items-center gap-2 text-sm text-[var(--text-dark)]'>
+        <Database aria-hidden='true' className='h-4 w-4' />Mes données
       </Link>
     </div>
   )

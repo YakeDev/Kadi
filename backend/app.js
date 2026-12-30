@@ -11,6 +11,7 @@ import productsRouter from './routes/products.js'
 import authRouter from './routes/auth.js'
 import platformRouter from './routes/platform.js'
 import companiesRouter from './routes/companies.js'
+import dataRouter from './routes/data.js'
 
 dotenv.config()
 
@@ -162,6 +163,7 @@ app.use('/api/products', productsRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/platform', platformRouter)
 app.use('/api/companies', companiesRouter)
+app.use('/api/data', dataRouter)
 
 // eslint-disable-next-line no-unused-vars
 app.use((error, req, res, next) => {

@@ -167,6 +167,26 @@ export const createInvoice = async (req, res, next) => {
   } catch (error) { next(error) }
 }
 
+// A fresh draft with the same client and lines; amounts are recomputed.
+export const duplicateInvoice = async (req, res, next) => {
+  try {
+    const source = await readInvoice(req.params.id, req.tenantId)
+    if (!source) return res.status(404).json({ message: 'Facture introuvable.' })
+    const client = await getClient(source.client_id, req.tenantId)
+    const totals = computeTotals(source.items, source.tax_rate, source)
+    const { data, error } = await supabase.from('invoices').insert({
+      tenant_id: req.tenantId, created_by: req.user.id, client_id: client?.id ?? null, status: 'draft',
+      invoice_number: generateInvoiceNumber(), issue_date: paymentBusinessDate(), due_date: null,
+      items: source.items, notes: source.notes, currency: source.currency, pdf_template: source.pdf_template ?? 'classic', version: 0,
+      subtotal_amount: totals.subtotal, tax_rate: totals.taxRate, tax_amount: totals.taxAmount, total_amount: totals.total,
+      discount_type: totals.discountType, discount_value: totals.discountValue,
+      discount_amount: totals.discountAmount, line_discount_amount: totals.lineDiscountAmount
+    }).select('*, client:clients(*)').single()
+    if (error) throw error
+    res.status(201).json(presentInvoice(data, req.tenantId))
+  } catch (error) { next(error) }
+}
+
 export const updateInvoice = async (req, res, next) => {
   try {
     let updates = sanitizeInvoicePayload(req.body, { partial: true })
@@ -446,33 +466,40 @@ export const getSummary = async (req, res, next) => {
 	}
 }
 
+export const buildInvoiceDocument = async (req) => {
+  let invoice = await readInvoice(req.params.id, req.tenantId)
+  if (!invoice) throw Object.assign(new Error('Facture introuvable.'), { status: 404 })
+  if (invoice.status !== 'draft' && !hasIssuedArchive(invoice)) {
+    throw Object.assign(new Error('Cette ancienne facture ne possède pas d’archive à l’émission. Faites vérifier son original avant de la réexporter.'), { status: 422 })
+  }
+  let payments = []
+  if (invoice.status !== 'draft') {
+    const { data, error } = await supabase.rpc('kadi_invoice_pdf_state', { p_tenant_id: req.tenantId, p_invoice_id: invoice.id })
+    if (error) throw error
+    if (!data?.invoice) throw Object.assign(new Error('Facture introuvable.'), { status: 404 })
+    invoice = data.invoice
+    payments = data.payments || []
+    if (!hasIssuedArchive(invoice)) throw Object.assign(new Error('Archive de facture indisponible.'), { status: 422 })
+  }
+  const issuer = invoice.issuer_snapshot || req.profile
+  const logoBuffer = invoice.issuer_snapshot
+    ? (issuer.logo_base64 ? Buffer.from(issuer.logo_base64, 'base64') : null)
+    : await logoForPdf(issuer, issuer?.logo_owner_id)
+  const isCreditNote = req.query?.document === 'credit-note'
+  if (isCreditNote && !invoice.cancelled_at) throw Object.assign(new Error('Aucun avoir pour cette facture.'), { status: 404 })
+  const presented = presentInvoice(invoice, req.tenantId)
+  const document = createInvoicePdf({ ...presented, payments }, issuer, logoBuffer,
+    { kind: isCreditNote ? 'credit' : 'invoice' })
+  const safeName = (isCreditNote ? invoice.credit_note_number : invoice.invoice_number).replace(/[^a-z0-9_-]/gi, '-')
+  const filename = `${isCreditNote ? 'avoir' : 'facture'}-${safeName}.pdf`
+  return { document, filename, invoice: { ...invoice, ...presented } }
+}
+
 export const streamInvoicePdf = async (req, res, next) => {
   try {
-    let invoice = await readInvoice(req.params.id, req.tenantId)
-    if (!invoice) return res.status(404).json({ message: 'Facture introuvable.' })
-    if (invoice.status !== 'draft' && !hasIssuedArchive(invoice)) {
-      throw Object.assign(new Error('Cette ancienne facture ne possède pas d’archive à l’émission. Faites vérifier son original avant de la réexporter.'), { status: 422 })
-    }
-    let payments = []
-    if (invoice.status !== 'draft') {
-      const { data, error } = await supabase.rpc('kadi_invoice_pdf_state', { p_tenant_id: req.tenantId, p_invoice_id: invoice.id })
-      if (error) throw error
-      if (!data?.invoice) return res.status(404).json({ message: 'Facture introuvable.' })
-      invoice = data.invoice
-      payments = data.payments || []
-      if (!hasIssuedArchive(invoice)) throw Object.assign(new Error('Archive de facture indisponible.'), { status: 422 })
-    }
-    const issuer = invoice.issuer_snapshot || req.profile
-    const logoBuffer = invoice.issuer_snapshot
-      ? (issuer.logo_base64 ? Buffer.from(issuer.logo_base64, 'base64') : null)
-      : await logoForPdf(issuer, issuer?.logo_owner_id)
-    const isCreditNote = req.query?.document === 'credit-note'
-    if (isCreditNote && !invoice.cancelled_at) return res.status(404).json({ message: 'Aucun avoir pour cette facture.' })
-    const doc = createInvoicePdf({ ...presentInvoice(invoice, req.tenantId), payments }, issuer, logoBuffer,
-      { kind: isCreditNote ? 'credit' : 'invoice' })
+    const { document: doc, filename } = await buildInvoiceDocument(req)
     res.setHeader('Content-Type', 'application/pdf')
-    const safeName = (isCreditNote ? invoice.credit_note_number : invoice.invoice_number).replace(/[^a-z0-9_-]/gi, '-')
-    res.setHeader('Content-Disposition', `attachment; filename="${isCreditNote ? 'avoir' : 'facture'}-${safeName}.pdf"`)
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
     res.setHeader('Cache-Control', 'private, no-store')
     doc.on('error', next)
     doc.pipe(res)

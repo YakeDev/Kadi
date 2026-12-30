@@ -180,25 +180,55 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
     }
   }
 
+  const duplicate = async (invoice) => {
+    try {
+      const { data } = await api.post(`/invoices/${invoice.id}/duplicate`)
+      toast.success('Brouillon créé à partir de la facture')
+      if (onEdit) onEdit(data)
+      else await fetchInvoices(currentQuery.current)
+    } catch (error) {
+      showErrorToast(toast.error, error)
+    }
+  }
+
+  const sendByEmail = async (invoice, kind) => {
+    try {
+      const { data } = await api.post(`/invoices/${invoice.id}/send`, { kind })
+      toast.success(`${kind === 'reminder' ? 'Rappel envoyé' : 'Facture envoyée'} à ${data.to}`)
+    } catch (error) {
+      showErrorToast(toast.error, error)
+    }
+  }
+
   const invoiceActions = (invoice, onChosen) => {
-    const choose = (type) => { onChosen?.(); setCancelReason(''); setPendingAction({ type, invoice }) }
     const name = invoice.invoice_number
+    const choose = (type) => { onChosen?.(); setCancelReason(''); setPendingAction({ type, invoice }) }
+    const action = (label, aria, run, danger = false) => (
+      <button type='button' className={`btn-ghost text-xs font-semibold ${danger ? 'text-red-800' : ''}`} aria-label={aria}
+        onClick={() => { onChosen?.(); run() }}>{label}</button>
+    )
+    const copy = action('Dupliquer', `Dupliquer la facture ${name}`, () => duplicate(invoice))
     if (invoice.status === 'draft') return <>
-      <button type='button' className='btn-ghost text-xs font-semibold' aria-label={`Émettre la facture ${name}`} onClick={() => choose('issue')}>Émettre</button>
-      <button type='button' className='btn-ghost text-xs font-semibold text-red-800' aria-label={`Supprimer le brouillon ${name}`} onClick={() => choose('delete')}>Supprimer</button>
+      {action('Émettre', `Émettre la facture ${name}`, () => choose('issue'))}
+      {copy}
+      {action('Supprimer', `Supprimer le brouillon ${name}`, () => choose('delete'), true)}
     </>
-    if (invoice.cancelled_at) {
-      return <button type='button' className='btn-ghost text-xs font-semibold' aria-label={`Télécharger l’avoir de la facture ${name}`}
-        onClick={() => { onChosen?.(); handleDownloadPdf(invoice.id, invoice.credit_note_number, true) }}>Avoir PDF</button>
-    }
-    const cancel = invoice.status !== 'paid' && !Number(invoice.paid_amount)
-      ? <button type='button' className='btn-ghost text-xs font-semibold text-red-800' aria-label={`Annuler la facture ${name}`} onClick={() => choose('cancel')}>Annuler (avoir)</button>
-      : null
-    // Nothing can be received on a zero total: it is settled by declaration.
-    if (invoice.status !== 'paid' && Number(invoice.total_amount) === 0) {
-      return <button type='button' className='btn-ghost text-xs font-semibold' aria-label={`Marquer payée la facture ${name}`} onClick={() => choose('paid')}>Marquer payée</button>
-    }
-    return cancel
+    if (invoice.cancelled_at) return <>
+      {action('Avoir PDF', `Télécharger l’avoir de la facture ${name}`, () => handleDownloadPdf(invoice.id, invoice.credit_note_number, true))}
+      {copy}
+    </>
+    const settled = invoice.status === 'paid'
+    const money = formatInvoiceMoney(paymentBalance(invoice).remaining, invoice.currency === '$' ? 'USD' : invoice.currency || 'USD')
+    const message = settled ? `Facture ${name} : merci pour votre règlement.` : `Facture ${name} : reste à payer ${money}.`
+    return <>
+      {action('Envoyer par email', `Envoyer la facture ${name} par email`, () => sendByEmail(invoice, 'invoice'))}
+      {invoice.is_overdue ? action('Relancer', `Envoyer un rappel pour la facture ${name}`, () => sendByEmail(invoice, 'reminder')) : null}
+      <a className='btn-ghost text-xs font-semibold' href={`https://wa.me/?text=${encodeURIComponent(message)}`} target='_blank' rel='noreferrer' aria-label={`Partager la facture ${name} sur WhatsApp`}>WhatsApp</a>
+      {copy}
+      {/* Nothing can be received on a zero total: it is settled by declaration. */}
+      {!settled && Number(invoice.total_amount) === 0 ? action('Marquer payée', `Marquer payée la facture ${name}`, () => choose('paid')) : null}
+      {!settled && !Number(invoice.paid_amount) ? action('Annuler (avoir)', `Annuler la facture ${name}`, () => choose('cancel'), true) : null}
+    </>
   }
 
   const handleDownloadPdf = async (id, invoiceNumber, creditNote = false) => {
@@ -264,7 +294,7 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
         </NativeCollection>
         {actionInvoice ? <NativeSheet title='Actions de la facture' onClose={() => setActionInvoice(null)}><p className='text-sm text-[var(--text-muted)]'>{actionInvoice.invoice_number}</p>
           <div className='mt-4 flex flex-wrap gap-2'>
-            {invoiceActions(actionInvoice, () => setActionInvoice(null)) || <p className='text-sm'>Cette facture est émise. Enregistrez les paiements depuis « Versements ».</p>}
+            {invoiceActions(actionInvoice, () => setActionInvoice(null))}
           </div>
         </NativeSheet> : null}
       </> : <>

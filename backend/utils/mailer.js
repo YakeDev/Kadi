@@ -31,7 +31,7 @@ const sender = () => {
   return fromEmail ? name + ' <' + fromEmail + '>' : null
 }
 
-const sendViaResend = async ({ to, subject, html, text }) => {
+const sendViaResend = async ({ to, subject, html, text, replyTo, attachments }) => {
   const key = getEnv('RESEND_API_KEY')
   if (!getEnv('MAIL_FROM')) return { sent: false, reason: 'missing_from_address' }
   try {
@@ -41,7 +41,9 @@ const sendViaResend = async ({ to, subject, html, text }) => {
         Authorization: 'Bearer ' + key,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ from: sender(), to: [to], subject, html, text }),
+      body: JSON.stringify({ from: sender(), to: [to], subject, html, text,
+        ...(replyTo && { reply_to: replyTo }),
+        ...(attachments && { attachments: attachments.map((file) => ({ filename: file.filename, content: file.content.toString('base64') })) }) }),
       signal: AbortSignal.timeout(12000)
     })
     if (!response.ok) {
@@ -58,15 +60,16 @@ const sendViaResend = async ({ to, subject, html, text }) => {
   }
 }
 
-export const sendMail = async ({ to, subject, html, text }) => {
+export const sendMail = async (message) => {
+  const { to, subject, html, text, replyTo, attachments } = message
   // If a Resend key is set, never silently downgrade to an unrelated SMTP service.
-  if (getEnv('RESEND_API_KEY')) return sendViaResend({ to, subject, html, text })
+  if (getEnv('RESEND_API_KEY')) return sendViaResend(message)
 
   const mailer = getTransporter()
   if (!mailer) return { sent: false, reason: 'transporter_not_configured' }
 
   try {
-    const info = await mailer.sendMail({ from: sender(), to, subject, text, html })
+    const info = await mailer.sendMail({ from: sender(), to, subject, text, html, replyTo, attachments })
     return { sent: true, messageId: info.messageId }
   } catch (error) {
     console.warn(logPrefix + ' SMTP failed: ' + (error?.code || 'unknown'))

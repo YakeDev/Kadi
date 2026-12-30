@@ -430,6 +430,19 @@ const PaymentPanel = ({ invoice: initialInvoice, onClose, onUpdated }) => {
                       </button>
                     )}
                   </div>
+                  {payment.voided_at ? null : (
+                    <button
+                      type="button"
+                      className="btn-ghost mt-2 text-xs"
+                      aria-label={`Reçu du versement du ${dateLabel(payment.paid_on)}`}
+                      onClick={async () => {
+                        try { await downloadDocument(`/invoices/${invoice.id}/payments/${payment.id}/receipt`, `recu-${invoice.invoice_number}.pdf`) }
+                        catch (error) { showErrorToast(toast.error, error) }
+                      }}
+                    >
+                      Reçu PDF
+                    </button>
+                  )}
                   {payment.reference ? (
                     <p className="mt-2 break-words text-[var(--text-muted)]">
                       {payment.reference}

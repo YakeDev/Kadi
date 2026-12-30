@@ -121,3 +121,19 @@ export const invitationTemplate = ({ companyName, email }) => {
       `Connectez-vous avec l’adresse ${email} : ${link}`, 'Invitation valable 14 jours.'].join('\n')
   }
 }
+
+export const documentEmailTemplate = ({ invoice, companyName, reminder }) => {
+  const money = `${Number(reminder ? invoice.balance_due : invoice.total_amount).toFixed(2)} ${invoice.currency}`
+  const due = invoice.due_date ? invoice.due_date.split('-').reverse().join('/') : null
+  const subject = reminder
+    ? `Rappel : facture ${invoice.invoice_number} de ${companyName}`
+    : `Facture ${invoice.invoice_number} de ${companyName}`
+  const message = reminder
+    ? `Sauf erreur de notre part, un solde de ${money} reste à régler sur la facture ${invoice.invoice_number}${due ? `, échue le ${due}` : ''}.`
+    : `Veuillez trouver ci-jointe la facture ${invoice.invoice_number} d’un montant de ${money}${due ? `, à régler avant le ${due}` : ''}.`
+  return {
+    subject,
+    html: `<div style="${baseStyles}"><div style="${cardStyles}"><p>Bonjour,</p><p>${escapeHtml(message)}</p><p>Cordialement,<br>${escapeHtml(companyName)}</p></div></div>`,
+    text: `Bonjour,\n\n${message}\n\nCordialement,\n${companyName}`
+  }
+}

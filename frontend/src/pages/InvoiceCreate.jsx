@@ -20,6 +20,7 @@ const InvoiceCreate = ({ documentType = 'invoice' }) => {
 	const [isLoading, setIsLoading] = useState(true)
 	const [isClientModalOpen, setIsClientModalOpen] = useState(false)
 	const [newClient, setNewClient] = useState({
+		client_type: 'company',
 		company_name: '',
 		contact_name: '',
 		email: '',
@@ -78,6 +79,7 @@ const InvoiceCreate = ({ documentType = 'invoice' }) => {
 		setIsCreatingClient(true)
 		try {
 			const { data: createdClient } = await api.post('/clients', {
+				client_type: newClient.client_type,
 				company_name: newClient.company_name.trim(),
 				contact_name: newClient.contact_name.trim() || null,
 				email: newClient.email.trim() || null,
@@ -86,7 +88,7 @@ const InvoiceCreate = ({ documentType = 'invoice' }) => {
 				rccm: newClient.rccm.trim() || null,
 			})
 			toast.success('Client ajouté', { icon: '✅' })
-			setNewClient({ company_name: '', contact_name: '', email: '', nif: '', national_id: '', rccm: '' })
+			setNewClient({ client_type: 'company', company_name: '', contact_name: '', email: '', nif: '', national_id: '', rccm: '' })
 			setIsClientModalOpen(false)
       setClients((prev) => [createdClient, ...prev.filter((client) => client.id !== createdClient.id)])
       setNewClientId(createdClient.id)
@@ -155,7 +157,12 @@ const InvoiceCreate = ({ documentType = 'invoice' }) => {
 						</div>
 						<form onSubmit={handleCreateClient} className='flex flex-col gap-4 px-6 py-6'>
 							<div className='flex flex-col gap-2'>
-								<label className='label' htmlFor='invoicecreate-company_name'>Entreprise *</label>
+								<label className='label' htmlFor='invoicecreate-client_type'>Type de client</label>
+								<select id='invoicecreate-client_type' name='client_type' value={newClient.client_type} onChange={handleNewClientChange} className='input'>
+									<option value='company'>Entreprise ou organisation</option>
+									<option value='person'>Particulier</option>
+								</select>
+								<label className='label' htmlFor='invoicecreate-company_name'>{newClient.client_type === 'person' ? 'Nom complet *' : 'Entreprise *'}</label>
 								<input id='invoicecreate-company_name'
 									name='company_name'
 									value={newClient.company_name}
@@ -188,7 +195,7 @@ const InvoiceCreate = ({ documentType = 'invoice' }) => {
 									/>
 								</div>
 							</div>
-							<ClientIdentifiers values={newClient} onChange={handleNewClientChange} idPrefix='invoicecreate-client' />
+							{newClient.client_type === 'person' ? null : <ClientIdentifiers values={newClient} onChange={handleNewClientChange} idPrefix='invoicecreate-client' />}
 							<div className='flex flex-col gap-3 sm:flex-row sm:justify-end'>
 								<button type='button' className='btn-ghost justify-center' onClick={() => setIsClientModalOpen(false)} disabled={isCreatingClient}>
 									Annuler
