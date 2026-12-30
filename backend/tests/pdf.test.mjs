@@ -273,7 +273,7 @@ test('all document models keep line headings, detailed scope and monetary totals
   }
 })
 
-test('issuer name is a fallback only when no logo is provided', async () => {
+test('the issuer name is printed with and without a logo', async () => {
   const company = 'ENTREPRISE UNIQUE'
   const noLogo = await render(invoice(1), { company })
   try {
@@ -285,7 +285,7 @@ test('issuer name is a fallback only when no logo is provided', async () => {
   const withLogo = await render(invoice(1), { company }, logo, { kind: 'invoice' })
   try {
     const content = (await (await withLogo.getPage(1)).getTextContent()).items.map(item => item.str).join(' ')
-    assert.doesNotMatch(content, /ENTREPRISE UNIQUE/u)
+    assert.match(content, /ENTREPRISE UNIQUE/u)
     const ops = await (await withLogo.getPage(1)).getOperatorList()
     assert.ok(ops.fnArray.includes(OPS.paintImageXObject))
   } finally { await withLogo.loadingTask.destroy() }

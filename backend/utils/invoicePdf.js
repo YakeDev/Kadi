@@ -25,8 +25,8 @@ export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'in
   const isMinimal = template === 'minimal'
   const title = isQuote ? 'DEVIS' : 'FACTURE'
   const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true })
-  doc.registerFont('Inter', fileURLToPath(import.meta.resolve('@fontsource/inter/files/inter-latin-400-normal.woff')))
-  doc.registerFont('Inter-Semibold', fileURLToPath(import.meta.resolve('@fontsource/inter/files/inter-latin-600-normal.woff')))
+  doc.registerFont('Inter', fileURLToPath(import.meta.resolve('@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf')))
+  doc.registerFont('Inter-Semibold', fileURLToPath(import.meta.resolve('@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf')))
   const left = 48
   const width = doc.page.width - left * 2
   const right = left + width
@@ -176,7 +176,7 @@ export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'in
     text(title, metaX, 48, metaWidth, 27, true, colors.ink, 'right')
     const [status, statusBackground, statusColor] = isQuote
       ? [invoice.status === 'draft' ? 'Brouillon' : 'Envoyé', '#eff6ff', '#1d4ed8']
-      : statuses[invoice.status] || statuses.sent
+      : statuses[invoicePaymentSummary(invoice).is_overdue && invoice.status === 'sent' ? 'overdue' : invoice.status] || statuses.sent
     font(8, true)
     const badgeWidth = doc.widthOfString(status) + 22
     if (!isMinimal) doc.roundedRect(right - badgeWidth, 87, badgeWidth, 22, 5).fill(statusBackground)
@@ -194,10 +194,11 @@ export const createInvoicePdf = (invoice, issuer = {}, logo = null, { kind = 'in
 
     if (logo) {
       doc.image(logo, left, y, { fit: [116, 46], align: 'left', valign: 'center' })
-      y += 61
+      y += 52
     }
-    if (!logo) flow(issuer.company || 'Kadi', left, issuerWidth, 16, true)
-    y += 7
+    // The legal name is always printed: a logo does not identify the issuer.
+    flow(issuer.company || 'Kadi', left, issuerWidth, logo ? 10 : 16, true)
+    y += logo ? 2 : 7
     const issuerLines = [issuer.tagline, issuer.manager_name && `Responsable : ${issuer.manager_name}`,
       issuer.address, [issuer.city, issuer.state].filter(Boolean).join(', '), issuer.phone, issuer.website,
       issuer.national_id && `ID. Nat. : ${issuer.national_id}`,
