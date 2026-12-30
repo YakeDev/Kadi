@@ -19,16 +19,26 @@ import { invoicePaymentSummary, paymentBusinessDate } from '../utils/payments.js
 
 const conflict = (message) => Object.assign(new Error(message), { status: 409 })
 const hasIssuedArchive = (invoice) =>
-  Boolean(invoice.client_snapshot && invoice.issuer_snapshot)
+  Boolean(invoice.client_snapshot && (invoice.issuer_snapshot || invoice.issuer_company != null))
+
+// Lists never read the archived issuer: it embeds the logo, up to a megabyte per row.
+const LIST_COLUMNS = [
+  'id', 'tenant_id', 'client_id', 'invoice_number', 'issue_date', 'due_date', 'status', 'notes', 'items',
+  'subtotal_amount', 'total_amount', 'currency', 'created_at', 'version', 'client_snapshot', 'issued_at',
+  'paid_at', 'tax_rate', 'tax_amount', 'paid_amount', 'discount_type', 'discount_value',
+  'line_discount_amount', 'discount_amount', 'quote_id', 'quote_number', 'po_reference', 'pdf_template',
+  'issuer_company:issuer_snapshot->>company', 'client:clients(*)'
+].join(', ')
 
 const presentInvoice = (invoice, tenantId) => {
   // Immutable PDF snapshots may contain a full base64 logo. Keep those bytes on
   // the server: they are not needed by the invoice listing or editor.
+  const { issuer_company: _issuerCompany, ...record } = invoice
   const issuer = invoice.issuer_snapshot
   const { logo_base64: _embeddedLogo, ...publicIssuer } = issuer || {}
   const pdfAvailable = invoice.status === 'draft' || hasIssuedArchive(invoice)
   return {
-    ...invoice,
+    ...record,
     ...invoicePaymentSummary(invoice),
     ...(issuer && { issuer_snapshot: publicIssuer }),
     pdf_available: pdfAvailable,
@@ -78,7 +88,7 @@ export const listInvoices = async (req, res, next) => {
 
 		let query = supabase
 			.from('invoices')
-			.select('*, client:clients(*)', { count: 'exact' })
+			.select(LIST_COLUMNS, { count: 'exact' })
 			.eq('tenant_id', tenantId)
 
     if (statusFilter === 'overdue') {

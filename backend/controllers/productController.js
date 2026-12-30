@@ -1,6 +1,7 @@
 import { sanitizeProductPayload } from '../utils/validation.js'
 import { supabase } from '../models/supabaseClient.js'
 import { getPaginationParams, buildPaginationMeta } from '../utils/pagination.js'
+import { orContains } from '../utils/search.js'
 
 const TABLE_NAME = 'catalog_items'
 const ITEM_TYPES = ['product', 'service']
@@ -23,8 +24,7 @@ export const listProducts = async (req, res, next) => {
     }
 
     if (search) {
-      const term = `%${search.trim()}%`
-      query = query.or(`name.ilike.${term},description.ilike.${term},sku.ilike.${term}`)
+      query = query.or(orContains(['name', 'description', 'sku'], String(search).trim()))
     }
 
     const { data, error, count } = await query
@@ -75,8 +75,9 @@ export const updateProduct = async (req, res, next) => {
       .eq('id', id)
       .eq('tenant_id', tenantId)
       .select()
-      .single()
+      .maybeSingle()
     if (error) throw error
+    if (!data) return res.status(404).json({ message: 'Article introuvable.' })
     res.json(data)
   } catch (error) {
     next(error)
