@@ -76,7 +76,7 @@ const Pagination = ({
           <label className='inline-flex items-center gap-2'>
             <span>Taille :</span>
             <select
-              className='input-compact h-8 w-24 rounded-[var(--radius-md)] border border-[var(--border)] bg-white text-xs'
+              className='input-compact h-9 w-28 !px-3 !py-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-white text-xs'
               value={pageSize}
               onChange={handlePageSize}
               disabled={isLoading}

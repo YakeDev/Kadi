@@ -225,7 +225,7 @@ const Company = () => {
             </div>
           )}
         </div>
-        <label className='btn-primary absolute -bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center justify-center px-4 text-xs font-semibold'>
+        <label className='btn-primary absolute -bottom-3 left-1/2 flex h-9 -translate-x-1/2 items-center justify-center whitespace-nowrap px-4 text-xs font-semibold'>
           {logoPreview ? 'Modifier' : 'Importer un logo'}
           <input type='file' accept='image/png,image/jpeg,image/webp' className='hidden' onChange={handleLogoChange} disabled={disabled} />
         </label>
@@ -255,7 +255,7 @@ const Company = () => {
 
       {profile?.role && profile.role !== 'owner' ? <p role='status' className='text-sm text-[var(--text-muted)]'>Seul un propriétaire peut modifier ces informations.</p> : null}
       <form onSubmit={handleSubmit} className='space-y-6'>
-        <fieldset className='contents' disabled={Boolean(profile?.role) && profile.role !== 'owner'}>
+        <fieldset className='min-w-0 space-y-6' disabled={Boolean(profile?.role) && profile.role !== 'owner'}>
         <FormSection
           title='Identité visuelle'
           description='Votre logo et votre slogan apparaîtront sur vos factures.'
@@ -271,6 +271,8 @@ const Company = () => {
                   <option value='freelance'>Indépendant</option>
                   <option value='individual'>Particulier</option>
                 </select>
+              </div>
+              <div className='flex flex-col gap-2 md:col-span-2'>
                 <label className='label' htmlFor='company-company'>{form.account_type === 'individual' ? 'Votre nom' : 'Nom de l’entreprise'}</label>
                 <input id='company-company' name='company' value={form.company} onChange={handleChange} className='input' required />
               </div>
