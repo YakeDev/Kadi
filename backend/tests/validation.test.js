@@ -67,8 +67,8 @@ describe('Validation des payloads métier', () => {
       })
     }
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 

@@ -1,4 +1,4 @@
-import { supabase, createAuthClient } from '../models/supabaseClient.js'
+import { db, createAuthClient } from '../models/platform.js'
 import { listMemberships } from '../middleware/requireAuth.js'
 import { toCsv, parseCsv } from '../utils/csv.js'
 import { sanitizeClientPayload, sanitizeProductPayload } from '../utils/validation.js'
@@ -11,7 +11,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status })
 const readAll = async (table, columns, tenantId, filter = (query) => query) => {
   const rows = []
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await filter(supabase.from(table).select(columns).eq('tenant_id', tenantId))
+    const { data, error } = await filter(db.from(table).select(columns).eq('tenant_id', tenantId))
       .order('id', { ascending: true }).range(offset, offset + 499)
     if (error) throw error
     rows.push(...(data ?? []))
@@ -29,7 +29,7 @@ const EXPORTS = {
     const rows = await readAll('invoices',
       'id, invoice_number, issue_date, due_date, status, currency, subtotal_amount, tax_amount, total_amount, paid_amount, cancelled_at, credit_note_number, client_snapshot, created_by, issued_by, client:clients(company_name)',
       tenantId, (request) => clientId ? request.eq('client_id', clientId) : request)
-    const members = await supabase.from('memberships').select('user_id, email').eq('tenant_id', tenantId)
+    const members = await db.from('memberships').select('user_id, email').eq('tenant_id', tenantId)
     if (members.error) throw members.error
     const email = new Map((members.data ?? []).map((member) => [member.user_id, member.email]))
     rows.sort((a, b) => String(a.issue_date).localeCompare(String(b.issue_date)))
@@ -106,7 +106,7 @@ export const importCsv = async (req, res, next) => {
         throw fail(400, `Ligne ${index + 2} : ${error.message}`)
       }
     })
-    const { error } = await supabase.from(target.table).insert(records)
+    const { error } = await db.from(target.table).insert(records)
     if (error) throw error
     res.status(201).json({ imported: records.length })
   } catch (error) { next(error) }
@@ -140,14 +140,14 @@ export const deleteAccount = async (req, res, next) => {
     if (wrongPassword) throw fail(400, 'Mot de passe invalide.')
     for (const membership of await listMemberships(req.user.id)) {
       if (membership.role !== 'owner') continue
-      const { data, error } = await supabase.from('memberships').select('user_id, role').eq('tenant_id', membership.tenant_id)
+      const { data, error } = await db.from('memberships').select('user_id, role').eq('tenant_id', membership.tenant_id)
       if (error) throw error
       const others = (data ?? []).filter((member) => member.user_id !== req.user.id)
       if (others.length && !others.some((member) => member.role === 'owner')) {
         throw fail(409, `Désignez d’abord un autre propriétaire pour « ${membership.tenant.name} » dans Équipe.`)
       }
     }
-    const { error } = await supabase.auth.admin.deleteUser(req.user.id)
+    const { error } = await db.auth.admin.deleteUser(req.user.id)
     if (error) throw error
     res.status(204).send()
   } catch (error) { next(error) }

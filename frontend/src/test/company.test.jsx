@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   auth: { profile: { company: 'Entreprise' }, user: { id: 'user-1' }, isLoading: false }
 }))
 vi.mock('../hooks/useAuth.jsx', () => ({ useAuth: () => ({ ...mocks.auth, updateProfile: mocks.update }) }))
-vi.mock('../services/supabase.js', () => ({ uploadCompanyLogo: mocks.upload }))
+vi.mock('../services/logos.js', () => ({ uploadCompanyLogo: mocks.upload }))
 vi.mock('../services/auth.js', () => ({ changePassword: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: { error: mocks.error, success: vi.fn() } }))
 test('an upload error aborts saving instead of announcing a successful company update', async () => {

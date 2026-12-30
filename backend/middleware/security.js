@@ -30,6 +30,22 @@ export const authRateLimit = [
   })
 ]
 
+// Refresh tokens are long random values: this only bounds abusive traffic.
+export const sessionRateLimit = createRateLimiter({
+  name: 'session',
+  windowMs: authWindowMs,
+  max: 600,
+  message: authMessage
+})
+
+export const uploadRateLimit = createRateLimiter({
+  name: 'upload',
+  windowMs: authWindowMs,
+  max: 30,
+  message: 'Trop d’envois de fichiers. Réessayez dans quelques minutes.',
+  keyGenerator: buildUserScopedKey
+})
+
 export const aiRateLimit = createRateLimiter({
   name: 'ai',
   windowMs: parseNumber(process.env.AI_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),

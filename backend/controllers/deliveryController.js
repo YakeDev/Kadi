@@ -1,4 +1,4 @@
-import { supabase } from '../models/supabaseClient.js'
+import { db } from '../models/platform.js'
 import { isMailConfigured, sendMail } from '../utils/mailer.js'
 import { documentEmailTemplate } from '../utils/templates.js'
 import { createReceiptPdf } from '../utils/receiptPdf.js'
@@ -26,12 +26,12 @@ export const sendInvoiceByEmail = async (req, res, next) => {
 
 export const streamReceipt = async (req, res, next) => {
   try {
-    const { data: invoice, error } = await supabase.from('invoices')
+    const { data: invoice, error } = await db.from('invoices')
       .select('id, invoice_number, client_snapshot, issuer_snapshot')
       .eq('id', req.params.id).eq('tenant_id', req.tenantId).maybeSingle()
     if (error) throw error
     if (!invoice) throw fail(404, 'Facture introuvable.')
-    const payment = await supabase.from('invoice_payments').select('id, amount, currency, paid_on, method, reference, voided_at')
+    const payment = await db.from('invoice_payments').select('id, amount, currency, paid_on, method, reference, voided_at')
       .eq('id', req.params.paymentId).eq('invoice_id', invoice.id).eq('tenant_id', req.tenantId).maybeSingle()
     if (payment.error) throw payment.error
     if (!payment.data || payment.data.voided_at) throw fail(404, 'Aucun reçu pour ce versement.')

@@ -1,4 +1,7 @@
-const LOGO_BUCKET = process.env.SUPABASE_LOGO_BUCKET || 'company-logos'
+import { publicBaseUrl } from '../services/files.js'
+
+// One private folder on the server; the name is only used by the storage interface.
+const LOGO_BUCKET = 'logos'
 
 const ABSOLUTE_URL_REGEX = /^https?:\/\//i
 const DATA_URL_REGEX = /^data:/i
@@ -32,15 +35,9 @@ export const normalizeLogoStoragePath = (value, userId) => {
   if (ABSOLUTE_URL_REGEX.test(trimmed)) {
     try {
       const url = new URL(trimmed)
-      const expected = new URL(process.env.SUPABASE_URL)
-      const prefix = `/storage/v1/object/`
-      const objectPath = url.pathname.slice(prefix.length)
-      const [access, bucket, ...segments] = objectPath.split('/')
-      if (url.origin !== expected.origin || !url.pathname.startsWith(prefix) ||
-          !['public', 'sign', 'authenticated'].includes(access) || decodeURIComponent(bucket) !== LOGO_BUCKET) {
-        throw new Error('untrusted')
-      }
-      trimmed = decodeURIComponent(segments.join('/'))
+      const prefix = '/api/files/'
+      if (url.origin !== new URL(publicBaseUrl()).origin || !url.pathname.startsWith(prefix)) throw new Error('untrusted')
+      trimmed = url.pathname.slice(prefix.length).split('/').map(decodeURIComponent).join('/')
     } catch {
       throw createValidationError("Le logo doit provenir du stockage sécurisé de l'application.")
     }
@@ -67,7 +64,7 @@ export const normalizeLogoStoragePath = (value, userId) => {
 }
 
 export const resolveStoredLogoUrl = async (
-  supabase,
+  db,
   value,
   { userId, signedUrlTtl = 60 * 60 * 24, logPrefix = '[Logo]' } = {}
 ) => {
@@ -84,7 +81,7 @@ export const resolveStoredLogoUrl = async (
   if (!storagePath) return null
 
   try {
-    const { data, error } = await supabase.storage
+    const { data, error } = await db.storage
       .from(LOGO_BUCKET)
       .createSignedUrl(storagePath, signedUrlTtl)
 
@@ -101,7 +98,7 @@ export const resolveStoredLogoUrl = async (
 }
 
 export const downloadStoredLogoBuffer = async (
-  supabase,
+  db,
   value,
   { userId, logPrefix = '[Logo]' } = {}
 ) => {
@@ -118,7 +115,7 @@ export const downloadStoredLogoBuffer = async (
   if (!storagePath) return null
 
   try {
-    const { data, error } = await supabase.storage.from(LOGO_BUCKET).download(storagePath)
+    const { data, error } = await db.storage.from(LOGO_BUCKET).download(storagePath)
     if (error) {
       console.warn(`${logPrefix} download error:`, error.message)
       return null

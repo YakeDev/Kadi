@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-process.env.SUPABASE_URL = 'http://127.0.0.1:54321'
-process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key'
+process.env.POSTGREST_URL = 'http://127.0.0.1:54321'
+process.env.AUTH_SECRET = 'test-auth-secret-0123456789-0123456789'
 process.env.NODE_ENV = 'test'
 delete process.env.OPENAI_API_KEY
 const { default: app } = await import('../app.js')

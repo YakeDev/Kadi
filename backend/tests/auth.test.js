@@ -48,8 +48,8 @@ describe('Auth login', () => {
 
     sendMailMock = jest.fn().mockResolvedValue({ sent: true })
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 

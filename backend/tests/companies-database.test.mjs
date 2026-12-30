@@ -16,7 +16,7 @@ before(async () => {
     create function auth.uid() returns uuid language sql stable as 'select nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid';
     grant usage on schema auth, public to anon, authenticated, service_role;
     grant execute on function auth.uid() to anon, authenticated;`)
-  const directory = new URL('../../supabase/migrations/', import.meta.url)
+  const directory = new URL('../../database/migrations/', import.meta.url)
   for (const [index, file] of (await readdir(directory)).sort().entries()) {
     if (file.includes('companies_and_teams')) {
       await db.exec(`insert into auth.users values ('${owner}', 'owner@example.invalid'), ('${colleague}', 'colleague@example.invalid'), ('${outsider}', 'out@example.invalid');

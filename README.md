@@ -1,15 +1,24 @@
 # KADI
 
-Application de facturation multi-entreprise : React/Vite, API Express, Supabase Auth/Postgres/Storage, PDF et préparation optionnelle de brouillons par IA.
+Application de facturation multi-entreprise : React/Vite, API Express, PostgreSQL (avec PostgREST en interne), comptes et fichiers gérés par l’API, PDF et préparation optionnelle de brouillons par IA.
 
 ## Développement
 
-Utiliser Node.js 22 LTS (`.nvmrc`, version minimale 22.13). Les clés service role, SMTP et OpenAI restent exclusivement sur le serveur.
+Utiliser Node.js 22 LTS (`.nvmrc`, version minimale 22.13). Les secrets restent exclusivement sur le serveur.
+
+Démarrer d’abord une base et PostgREST (Docker) :
+
+```bash
+docker run -d --name kadi-db -p 5432:5432 -e POSTGRES_USER=kadi -e POSTGRES_DB=kadi -e POSTGRES_PASSWORD=change-me postgres:16-alpine
+docker run -d --name kadi-rest --network host -e PGRST_DB_URI=postgresql://authenticator:change-me-too@127.0.0.1:5432/kadi \
+  -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET=<POSTGREST_JWT_SECRET> postgrest/postgrest:v12.2.12
+```
 
 ```bash
 cd backend
-cp .env.example .env
+cp .env.example .env   # remplir les deux secrets
 npm ci
+node scripts/migrate.js
 npm run dev
 ```
 
@@ -22,7 +31,7 @@ npm ci
 npm run dev
 ```
 
-Renseigner les valeurs du **projet de test** avant démarrage. `dotenv` charge `backend/.env` ; Vite charge `frontend/.env.local`. Aligner les variables du bucket logo sur les deux services. La préparation IA est facultative et désactivable ; la facturation manuelle ne dépend pas d’une clé IA.
+`dotenv` charge `backend/.env` ; Vite charge `frontend/.env.local`. La préparation IA est facultative et désactivable ; la facturation manuelle ne dépend pas d’une clé IA.
 
 ## Vérifications
 
@@ -37,7 +46,7 @@ npm --prefix backend audit --omit=dev --audit-level=moderate
 npm --prefix frontend audit --omit=dev --audit-level=moderate
 ```
 
-Les tests backend combinent Vitest, des requêtes HTTP de test, le vrai SDK Supabase sur un transport simulé, PostgreSQL local via PGlite et l’analyse des PDF produits. Ils n’utilisent aucune donnée ni clé de production. Les tests frontend couvrent sessions, récupération du mot de passe, logos privés et devise. GitHub Actions exécute ces contrôles sans secrets de production.
+Les tests backend combinent Vitest, des requêtes HTTP de test, PostgreSQL local via PGlite et l’analyse des PDF produits. Ils n’utilisent aucune donnée ni clé de production. Les tests frontend couvrent sessions, récupération du mot de passe, logos privés et devise. GitHub Actions exécute ces contrôles sans secrets de production.
 
 ## Ce que fait l’application
 
@@ -55,4 +64,4 @@ Le navigateur n’écrit jamais dans les tables métier. L’API vérifie à cha
 
 ## Mise en service
 
-Suivre [DEPLOYMENT.md](DEPLOYMENT.md). Les migrations SQL doivent être appliquées **avant** de démarrer le serveur correspondant. Voir aussi [ARCHITECTURE.md](ARCHITECTURE.md), [API.md](API.md), [SUPABASE.md](SUPABASE.md) et [ROADMAP.md](ROADMAP.md).
+Suivre [DEPLOYMENT.md](DEPLOYMENT.md). Les migrations s’appliquent au démarrage de l’API. Voir aussi [ARCHITECTURE.md](ARCHITECTURE.md), [API.md](API.md), [docs/VPS.md](docs/VPS.md) et [ROADMAP.md](ROADMAP.md).

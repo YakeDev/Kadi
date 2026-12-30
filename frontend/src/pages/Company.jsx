@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Building2, Image as ImageIcon, Link as LinkIcon, Phone, Lock } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth.jsx'
-import { uploadCompanyLogo } from '../services/supabase.js'
+import { uploadCompanyLogo } from '../services/logos.js'
 import { changePassword } from '../services/auth.js'
 import { showErrorToast } from '../utils/errorToast.js'
 import FormSection from '../components/FormSection.jsx'
@@ -143,7 +143,7 @@ const Company = () => {
       if (logoFile) {
         setIsUploadingLogo(true)
         try {
-          const { storagePath, previewUrl } = await uploadCompanyLogo(logoFile, user?.id)
+          const { storagePath, previewUrl } = await uploadCompanyLogo(logoFile)
           if (logoPreview && logoPreview.startsWith('blob:')) {
             URL.revokeObjectURL(logoPreview)
           }

@@ -1,4 +1,4 @@
-import { supabase } from '../models/supabaseClient.js'
+import { db } from '../models/platform.js'
 
 const authenticate = async (req, res) => {
   const authHeader = req.headers.authorization || ''
@@ -12,7 +12,7 @@ const authenticate = async (req, res) => {
   const {
     data: { user },
     error
-  } = await supabase.auth.getUser(token)
+  } = await db.auth.getUser(token)
 
   if (error || !user) {
     res.status(401).json({ message: 'Session invalide.' })
@@ -46,7 +46,7 @@ export const presentCompany = (tenant) => ({
 
 // Every company the account belongs to, oldest first.
 export const listMemberships = async (userId) => {
-  const { data, error } = await supabase.from('memberships')
+  const { data, error } = await db.from('memberships')
     .select(`tenant_id, role, created_at, tenant:tenants(${COMPANY_COLUMNS})`)
     .eq('user_id', userId)
   if (error) throw Object.assign(new Error('Profil temporairement indisponible.'), { status: 503 })

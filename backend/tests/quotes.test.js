@@ -29,7 +29,7 @@ beforeEach(async()=>{
  const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),neq:vi.fn().mockReturnThis(),
   maybeSingle:vi.fn(async()=>({data:stored,error:null})),update:vi.fn(body=>{writes.push(body);return query})}
  rpc=vi.fn(async()=>({data:'invoice-one',error:null}))
- vi.doMock('../models/supabaseClient.js',()=>({supabase:{from:vi.fn(()=>query),rpc}}))
+ vi.doMock('../models/platform.js',()=>({db:{from:vi.fn(()=>query),rpc}}))
  vi.doMock('../controllers/invoiceController.js',()=>({issueSnapshot:vi.fn(async()=>({client_snapshot:{id:ids.client},issuer_snapshot:{company:'Archive'}})),logoForPdf:vi.fn(async()=>null)}))
  controller=await import('../controllers/quoteController.js')
 })

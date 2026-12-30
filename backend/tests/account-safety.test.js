@@ -20,7 +20,7 @@ beforeEach(async () => {
       generateLink: jest.fn()
     } }
   }
-  jest.doMock('../models/supabaseClient.js', () => ({ supabase: database, createAuthClient: () => database }))
+  jest.doMock('../models/platform.js', () => ({ db: database, createAuthClient: () => database }))
   jest.doMock('../utils/mailer.js', () => ({ sendMail: mail, isMailConfigured: () => true }))
   app = (await import('../app.js')).default
 })

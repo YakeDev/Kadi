@@ -2,13 +2,12 @@ import { test, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../hooks/useAuth.jsx'
 const mocks = vi.hoisted(() => ({ callback: null, get: vi.fn(), post: vi.fn(), signOut: vi.fn(), unsubscribe: vi.fn() }))
-vi.mock('../services/supabase.js', () => ({
-  supabase: { auth: {
-    onAuthStateChange: (callback) => { mocks.callback = callback; return { data: { subscription: { unsubscribe: mocks.unsubscribe } } } },
-    signOut: mocks.signOut
-  } }, resolveCompanyLogo: async (value) => value
+vi.mock('../services/logos.js', () => ({ resolveCompanyLogo: async (value) => value }))
+vi.mock('../services/session.js', () => ({
+  getCurrentSession: async () => null,
+  onSessionChange: (callback) => { mocks.callback = callback; return mocks.unsubscribe },
+  signOut: mocks.signOut, signIn: vi.fn(), verifyEmail: vi.fn(), completePasswordReset: vi.fn()
 }))
-vi.mock('../services/session.js', () => ({ getCurrentSession: async () => null }))
 vi.mock('../services/api.js', () => ({ api: { get: mocks.get, post: mocks.post } }))
 const session = (id) => ({ user: { id, email: `${id}@example.com` }, access_token: 'test' })
 const Probe = () => {
@@ -17,7 +16,7 @@ const Probe = () => {
 }
 beforeEach(() => { mocks.get.mockReset(); mocks.post.mockReset().mockResolvedValue({ data: { is_super_admin: false } }); mocks.unsubscribe.mockReset(); window.history.replaceState({}, '', '/') })
 
-test('refresh callback returns synchronously and hydrates outside the Supabase lock', async () => {
+test('a session change hydrates the profile', async () => {
   let insideCallback = false
   mocks.get.mockImplementation(async () => {
     expect(insideCallback).toBe(false)
@@ -47,10 +46,11 @@ test('a delayed profile from the previous account cannot overwrite the next acco
   await act(async () => resolveOld({ data: { company: 'First account secret' } }))
   expect(screen.getByTestId('company')).toHaveTextContent('Second account')
 })
-test('password recovery event opens the recovery flow without fetching a profile', async () => {
+test('a password reset link opens the recovery flow without fetching a profile', async () => {
+  window.history.replaceState({}, '', '/reset-password?token=abc')
   render(<AuthProvider><Probe /></AuthProvider>)
   await act(async () => {})
-  act(() => mocks.callback('PASSWORD_RECOVERY', session('one')))
+  act(() => mocks.callback('SIGNED_IN', session('one')))
   expect(screen.getByTestId('recovery')).toHaveTextContent('true')
   expect(mocks.get).not.toHaveBeenCalled()
 })

@@ -45,3 +45,5 @@ frontend/android/local.properties
 # Local previews of generated documents
 *preview*.pdf
 logs.txt
+backend/storage/
+backups/

@@ -38,7 +38,7 @@ beforeEach(async () => {
     }
     return query
   }), storage: { from: jest.fn() } }
-  await jest.doMock('../models/supabaseClient.js', () => ({ supabase: database }))
+  await jest.doMock('../models/platform.js', () => ({ db: database }))
   controller = await import('../controllers/invoiceController.js')
 })
 const invoke = async (name, body = {}) => {

@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback, useRef } from 'react'
-import { supabase, resolveCompanyLogo } from '../services/supabase.js'
+import toast from 'react-hot-toast'
+import { resolveCompanyLogo } from '../services/logos.js'
 import { api } from '../services/api.js'
-import { getCurrentSession } from '../services/session.js'
+import { completePasswordReset, getCurrentSession, onSessionChange, signIn, signOut, verifyEmail } from '../services/session.js'
 import { getActiveCompany, setActiveCompany } from '../services/company.js'
 import { isNativeAndroid } from '../native/platform.js'
 
@@ -13,8 +14,22 @@ const emptyProfile = {
 const fallbackProfile = (user) => ({
   ...emptyProfile, company: user?.user_metadata?.company || user?.email?.split('@')[0] || ''
 })
-const recoveryLocation = () => window.location.pathname === '/reset-password' ||
-  new URLSearchParams(window.location.search).get('reset') === '1'
+const urlToken = (name) => new URLSearchParams(window.location.search).get(name)
+const recoveryLocation = () => window.location.pathname === '/reset-password' && Boolean(urlToken('token'))
+
+// The confirmation link carries a one-time token: exchange it, then hide it.
+const confirmEmailFromLink = async () => {
+  const token = urlToken('verify')
+  if (!token) return
+  const url = new URL(window.location.href)
+  url.searchParams.delete('verify')
+  window.history.replaceState(window.history.state, '', url)
+  try {
+    await verifyEmail(token)
+  } catch (error) {
+    toast.error(error.message)
+  }
+}
 
 export const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(null)
@@ -43,19 +58,17 @@ export const AuthProvider = ({ children }) => {
       setSession(newSession)
       setIsLoading(false)
     }
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, newSession) => {
-      // Keep this callback synchronous: Supabase holds its session lock here.
+    const unsubscribe = onSessionChange((event, newSession) => {
       receivedEvent = true
-      if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true)
       if (event === 'SIGNED_OUT') setIsPasswordRecovery(false)
       accept(newSession)
     })
-    getCurrentSession().then((current) => {
+    confirmEmailFromLink().then(getCurrentSession).then((current) => {
       if (!receivedEvent) accept(current)
     }).catch(() => {
       if (!receivedEvent) accept(null)
     })
-    return () => { mounted = false; subscription.unsubscribe() }
+    return () => { mounted = false; unsubscribe() }
   }, [])
 
   const hydrateProfile = useCallback(async (user) => {
@@ -122,10 +135,9 @@ export const AuthProvider = ({ children }) => {
   }, [platformUserId, isPasswordRecovery, refreshPlatformAccess])
 
   const login = useCallback(async ({ email, password }) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) throw error
-    if (!data?.session) throw new Error('Session Supabase manquante.')
-    return data.session
+    const session = await signIn({ email, password })
+    if (!session) throw new Error('Connexion impossible. Réessayez.')
+    return session
   }, [])
 
   const signup = useCallback(async (payload) => {
@@ -134,8 +146,7 @@ export const AuthProvider = ({ children }) => {
   }, [])
 
   const logout = useCallback(async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) throw error
+    await signOut()
     generation.current += 1
     platformGeneration.current += 1
     activeUser.current = null
@@ -166,10 +177,9 @@ export const AuthProvider = ({ children }) => {
     const { data } = await api.post('/auth/password/forgot', { email: email.trim() })
     return data
   }, [])
-  const resetPassword = useCallback(async (password) => {
+  const resetPassword = useCallback(async (password, token) => {
     if (password.length < 8) throw new Error('Le mot de passe doit contenir au moins 8 caractères.')
-    const { error } = await supabase.auth.updateUser({ password })
-    if (error) throw error
+    await completePasswordReset(token, password)
     await logout()
   }, [logout])
 

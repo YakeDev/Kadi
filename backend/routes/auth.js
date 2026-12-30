@@ -7,10 +7,14 @@ import {
   getProfile,
   resendVerificationEmail,
   requestPasswordReset,
-  changePassword
+  changePassword,
+  uploadLogo,
+  refresh,
+  verifyAccount,
+  completePasswordReset
 } from '../controllers/authController.js'
 import { requireUser } from '../middleware/requireAuth.js'
-import { authRateLimit } from '../middleware/security.js'
+import { authRateLimit, sessionRateLimit, uploadRateLimit } from '../middleware/security.js'
 
 const router = Router()
 
@@ -22,5 +26,9 @@ router.get('/profile', requireUser, getProfile)
 router.post('/resend-verification', authRateLimit, resendVerificationEmail)
 router.post('/password/forgot', authRateLimit, requestPasswordReset)
 router.post('/password/change', requireUser, authRateLimit, changePassword)
+router.post('/password/reset', authRateLimit, completePasswordReset)
+router.post('/verify', authRateLimit, verifyAccount)
+router.post('/refresh', sessionRateLimit, refresh)
+router.post('/logo', requireUser, uploadRateLimit, uploadLogo)
 
 export default router

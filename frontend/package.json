@@ -20,7 +20,6 @@
     "@capacitor/filesystem": "8.1.5",
     "@capacitor/network": "8.0.1",
     "@capacitor/share": "8.0.3",
-    "@supabase/supabase-js": "2.118.0",
     "axios": "^1.13.6",
     "clsx": "^2.1.1",
     "lucide-react": "^0.447.0",

@@ -1,4 +1,4 @@
-import { supabase } from '../models/supabaseClient.js'
+import { db } from '../models/platform.js'
 import { listMemberships } from '../middleware/requireAuth.js'
 import { isMailConfigured, sendMail } from '../utils/mailer.js'
 import { invitationTemplate } from '../utils/templates.js'
@@ -30,23 +30,23 @@ export const listCompanies = handle(async (req, res) => {
 export const createCompany = handle(async (req, res) => {
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
   if (!name || name.length > 160) throw fail(400, 'Indiquez un nom d’entreprise (160 caractères maximum).')
-  const id = must(await supabase.rpc('create_kadi_company', {
+  const id = must(await db.rpc('create_kadi_company', {
     p_user_id: req.user.id, p_email: confirmedEmail(req.user), p_name: name
   }))
   res.status(201).json({ id, name, role: 'owner' })
 })
 
 export const listMembers = handle(async (req, res) => {
-  const members = must(await supabase.from('memberships').select('user_id, email, role, created_at')
+  const members = must(await db.from('memberships').select('user_id, email, role, created_at')
     .eq('tenant_id', req.tenantId).order('created_at', { ascending: true }))
   const invitations = req.role === 'owner'
-    ? must(await supabase.from('invitations').select('id, email, role, expires_at')
+    ? must(await db.from('invitations').select('id, email, role, expires_at')
       .eq('tenant_id', req.tenantId).is('accepted_at', null).order('created_at', { ascending: false }))
     : []
   res.json({ members: members ?? [], invitations: invitations ?? [], role: req.role, user_id: req.user.id })
 })
 
-const setMember = async (req, userId, role) => must(await supabase.rpc('set_kadi_member', {
+const setMember = async (req, userId, role) => must(await db.rpc('set_kadi_member', {
   p_actor_id: req.user.id, p_tenant_id: req.tenantId, p_user_id: userId, p_role: role
 }))
 
@@ -70,12 +70,12 @@ export const inviteMember = handle(async (req, res) => {
   const role = req.body?.role
   if (!EMAIL.test(email) || email.length > 254) throw fail(400, 'Indiquez une adresse email valide.')
   if (!['manager', 'viewer'].includes(role)) throw fail(400, 'Choisissez le rôle Gestionnaire ou Lecture seule.')
-  const existing = must(await supabase.from('memberships').select('user_id').eq('tenant_id', req.tenantId).eq('email', email))
+  const existing = must(await db.from('memberships').select('user_id').eq('tenant_id', req.tenantId).eq('email', email))
   if (existing?.length) throw fail(409, 'Cette personne fait déjà partie de l’équipe.')
 
   // A new invitation replaces any pending one for the same address.
-  must(await supabase.from('invitations').delete().eq('tenant_id', req.tenantId).eq('email', email).is('accepted_at', null))
-  const invitation = must(await supabase.from('invitations')
+  must(await db.from('invitations').delete().eq('tenant_id', req.tenantId).eq('email', email).is('accepted_at', null))
+  const invitation = must(await db.from('invitations')
     .insert({ tenant_id: req.tenantId, email, role, invited_by: req.user.id })
     .select('id, email, role, expires_at').single())
 
@@ -88,19 +88,19 @@ export const inviteMember = handle(async (req, res) => {
 })
 
 export const cancelInvitation = handle(async (req, res) => {
-  must(await supabase.from('invitations').delete()
+  must(await db.from('invitations').delete()
     .eq('id', uuidParam(req.params.id)).eq('tenant_id', req.tenantId).is('accepted_at', null))
   res.status(204).send()
 })
 
 export const myInvitations = handle(async (req, res) => {
-  const rows = must(await supabase.from('invitations').select('id, role, expires_at, tenant:tenants(name)')
+  const rows = must(await db.from('invitations').select('id, role, expires_at, tenant:tenants(name)')
     .eq('email', confirmedEmail(req.user)).is('accepted_at', null).gt('expires_at', new Date().toISOString()))
   res.json((rows ?? []).map((row) => ({ id: row.id, role: row.role, company: row.tenant?.name ?? '' })))
 })
 
 export const acceptInvitation = handle(async (req, res) => {
-  const tenantId = must(await supabase.rpc('accept_kadi_invitation', {
+  const tenantId = must(await db.rpc('accept_kadi_invitation', {
     p_user_id: req.user.id, p_email: confirmedEmail(req.user), p_invitation_id: uuidParam(req.params.id)
   }))
   res.json({ id: tenantId })

@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@expo-google-fonts/inter": "0.4.3",
-    "@supabase/supabase-js": "2.118.0",
+    "@supabase/postgrest-js": "^2.118.0",
+    "bcryptjs": "^3.0.3",
     "body-parser": "1.20.9",
     "cors": "^2.8.5",
     "dayjs": "^1.11.13",
@@ -22,6 +23,7 @@
     "nodemailer": "^10.2.0",
     "openai": "^4.56.0",
     "pdfkit": "^0.20.2",
+    "pg": "^8.23.1",
     "sharp": "^0.35.5"
   },
   "devDependencies": {

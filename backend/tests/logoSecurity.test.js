@@ -74,8 +74,8 @@ describe('Sécurité des logos', () => {
       }
     }
 
-    await jest.doMock('../models/supabaseClient.js', () => ({
-      supabase: supabaseMock,
+    await jest.doMock('../models/platform.js', () => ({
+      db: supabaseMock,
       createAuthClient: () => supabaseMock
     }))
 
@@ -154,12 +154,11 @@ describe('Sécurité des logos', () => {
     expect(Buffer.isBuffer(buffer)).toBe(true)
     expect(Array.from(buffer)).toEqual([1, 2, 3, 4])
   })
-  test('migrates only trusted own-bucket legacy URLs to storage paths', () => {
-    const origin = process.env.SUPABASE_URL
-    const bucket = process.env.SUPABASE_LOGO_BUCKET || 'company-logos'
-    expect(normalizeLogoStoragePath(`${origin}/storage/v1/object/public/${bucket}/user-1/logo.png`, 'user-1')).toBe('user-1/logo.png')
-    expect(() => normalizeLogoStoragePath(`${origin}/storage/v1/object/public/${bucket}/user-2/logo.png`, 'user-1')).toThrow()
-    expect(() => normalizeLogoStoragePath(`${origin}.evil.example/storage/v1/object/public/${bucket}/user-1/logo.png`, 'user-1')).toThrow()
+  test('accepts only the own-folder signed address of this server', () => {
+    const origin = process.env.PUBLIC_URL
+    expect(normalizeLogoStoragePath(`${origin}/api/files/user-1/logo.png?signature=x`, 'user-1')).toBe('user-1/logo.png')
+    expect(() => normalizeLogoStoragePath(`${origin}/api/files/user-2/logo.png`, 'user-1')).toThrow()
+    expect(() => normalizeLogoStoragePath(`${origin}.evil.example/api/files/user-1/logo.png`, 'user-1')).toThrow()
   })
 
 })

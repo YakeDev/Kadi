@@ -42,10 +42,6 @@ jobs:
     defaults:
       run:
         working-directory: frontend
-    env:
-      VITE_SUPABASE_URL: http://127.0.0.1:54321
-      VITE_SUPABASE_ANON_KEY: ci-public-placeholder
-      VITE_SUPABASE_LOGO_BUCKET: company-logos
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -21,7 +21,7 @@ beforeEach(async () => {
     auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'user-1', email: 'a@example.invalid' } }, error: null })) },
     from: vi.fn((table) => table === 'memberships' ? membershipQuery() : { insert: vi.fn(async (rows) => { inserted.push(...rows); return { error: null } }) })
   }
-  vi.doMock('../models/supabaseClient.js', () => ({ supabase: database, createAuthClient: () => database }))
+  vi.doMock('../models/platform.js', () => ({ db: database, createAuthClient: () => database }))
   app = (await import('../app.js')).default
 })
 const importClients = (csv) => request(app).post('/api/data/import/clients').set('Authorization', 'Bearer token').send({ csv })

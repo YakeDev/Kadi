@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { normalizeLogoImage } from '../utils/logoImage.js'
-import { supabase, createAuthClient } from '../models/supabaseClient.js'
+import { refreshSession, resetPassword, verifyEmail } from '../services/auth.js'
+import { db, createAuthClient } from '../models/platform.js'
 import { isMailConfigured, sendMail } from '../utils/mailer.js'
 import { loadCompany, presentCompany } from '../middleware/requireAuth.js'
 import { emailVerificationTemplate, passwordResetTemplate } from '../utils/templates.js'
@@ -111,7 +112,7 @@ const uploadLogoForUser = async (userId, buffer, originalFilename = '') => {
   const uniqueSuffix = `${Date.now()}-${randomBytes(4).toString('hex')}`
   const filePath = `${sanitizePathSegment(userId)}/${safeName}-${uniqueSuffix}.${extension}`
 
-  const { error: uploadError } = await supabase.storage
+  const { error: uploadError } = await db.storage
     .from(LOGO_BUCKET)
     .upload(filePath, buffer, {
       cacheControl: '3600',
@@ -130,7 +131,7 @@ const uploadLogoForUser = async (userId, buffer, originalFilename = '') => {
 }
 
 const resolveLogoUrlForResponse = async (value, userId) => {
-  return resolveStoredLogoUrl(supabase, value, {
+  return resolveStoredLogoUrl(db, value, {
     userId,
     signedUrlTtl: 60 * 60 * 24,
     logPrefix: '[Auth]'
@@ -152,7 +153,7 @@ const serializeCompany = async (profile, { tenantId, role } = {}) => {
 const dispatchVerificationEmail = async ({ email, companyName }) => {
   if (!isMailConfigured()) return { sent: false, reason: 'transporter_not_configured' }
 
-  const { data, error } = await supabase.auth.admin.generateLink({
+  const { data, error } = await db.auth.admin.generateLink({
     // The user already exists: 'signup' links create users and can fail with 422.
     // A one-time magic link verifies email ownership and starts a session.
     type: 'magiclink',
@@ -186,7 +187,7 @@ const dispatchVerificationEmail = async ({ email, companyName }) => {
 }
 
 const dispatchPasswordResetEmail = async ({ email, companyName }) => {
-  const { data, error } = await supabase.auth.admin.generateLink({
+  const { data, error } = await db.auth.admin.generateLink({
     type: 'recovery',
     email,
     options: {
@@ -244,7 +245,7 @@ export const signup = async (req, res, next) => {
       ? await normalizeLogoImage(decodeBase64Logo(logoFile, String(logoFilename || '').split('.').pop()).buffer)
       : null
 
-    const { data, error } = await supabase.auth.admin.createUser({
+    const { data, error } = await db.auth.admin.createUser({
       email,
       password,
       email_confirm: false,
@@ -309,10 +310,10 @@ export const signup = async (req, res, next) => {
       message: verificationMessage
     })
   } catch (error) {
-    if (createdTenantId) await supabase.from('tenants').delete().eq('id', createdTenantId)
+    if (createdTenantId) await db.from('tenants').delete().eq('id', createdTenantId)
     if (createdUserId) {
       // Without this the address stays taken by an account that cannot sign in.
-      const { error: cleanupError } = await supabase.auth.admin.deleteUser(createdUserId)
+      const { error: cleanupError } = await db.auth.admin.deleteUser(createdUserId)
         .catch((failure) => ({ error: failure }))
       if (cleanupError) console.error('[Auth] Compte incomplet à supprimer', createdUserId, cleanupError.message)
     }
@@ -345,7 +346,7 @@ const companyUpdate = (fields, userId) => {
 }
 
 const createCompany = async (userId, email, name) => {
-  const { data, error } = await supabase.rpc('create_kadi_company', { p_user_id: userId, p_email: email, p_name: name })
+  const { data, error } = await db.rpc('create_kadi_company', { p_user_id: userId, p_email: email, p_name: name })
   if (error) throw error
   return data
 }
@@ -353,7 +354,7 @@ const createCompany = async (userId, email, name) => {
 const COMPANY_RETURN = ['name', 'logo_owner_id', 'account_type', ...PROFILE_OPTIONAL_FIELDS].join(', ')
 
 const saveCompany = async (tenantId, update) => {
-  const { data, error } = await supabase.from('tenants')
+  const { data, error } = await db.from('tenants')
     .update({ ...update, updated_at: new Date().toISOString() })
     .eq('id', tenantId).select(COMPANY_RETURN).single()
   if (error) throw error
@@ -365,11 +366,60 @@ const removeReplacedLogo = async (previousPath, previousOwner, nextPath) => {
   if (!previousPath || previousPath === nextPath) return
   try {
     const path = normalizeLogoStoragePath(previousPath, previousOwner)
-    const { data, error } = await supabase.from('tenants').select('id').eq('logo_url', previousPath).limit(1)
+    const { data, error } = await db.from('tenants').select('id').eq('logo_url', previousPath).limit(1)
     if (error || data?.length) return
-    await supabase.storage.from(LOGO_BUCKET).remove([path])
+    await db.storage.from(LOGO_BUCKET).remove([path])
   } catch (failure) {
     console.warn('[Auth] Ancien logo conservé :', failure.message)
+  }
+}
+
+// The browser uploads through the API; the image is re-encoded before it is kept.
+export const uploadLogo = async (req, res, next) => {
+  try {
+    const { data, filename } = req.body || {}
+    const extension = String(filename || '').split('.').pop()
+    const bytes = await normalizeLogoImage(decodeBase64Logo(data, extension).buffer)
+    const storagePath = await uploadLogoForUser(req.user.id, bytes, filename || 'logo.png')
+    res.status(201).json({ storagePath, previewUrl: await resolveLogoUrlForResponse(storagePath, req.user.id) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const refresh = async (req, res, next) => {
+  try {
+    const token = req.body?.refresh_token
+    const session = typeof token === 'string' && token.length <= 200 ? await refreshSession(token) : null
+    if (!session) return res.status(401).json({ message: 'Session expirée. Reconnectez-vous.' })
+    res.json({ session })
+  } catch (error) {
+    next(error)
+  }
+}
+
+const INVALID_LINK = 'Ce lien n’est plus valide. Demandez-en un nouveau.'
+
+export const verifyAccount = async (req, res, next) => {
+  try {
+    const session = typeof req.body?.token === 'string' ? await verifyEmail(req.body.token) : null
+    if (!session) return res.status(400).json({ message: INVALID_LINK })
+    res.json({ session })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const completePasswordReset = async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {}
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      return res.status(400).json({ message: 'Le mot de passe doit contenir de 8 à 128 caractères.' })
+    }
+    if (typeof token !== 'string' || !await resetPassword(token, password)) return res.status(400).json({ message: INVALID_LINK })
+    res.json({ message: 'Mot de passe mis à jour.' })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -394,7 +444,7 @@ export const login = async (req, res, next) => {
 
 export const logout = async (req, res, next) => {
   try {
-    const { error } = await supabase.auth.admin.signOut(req.accessToken, 'local')
+    const { error } = await db.auth.admin.signOut(req.accessToken, 'local')
     if (error) throw error
     res.status(204).send()
   } catch (error) {
@@ -454,7 +504,7 @@ const sendAccountEmail = (dispatch, sentMessage) => async (req, res, next) => {
 
     res.json({ message: sentMessage })
 
-    const { data: account, error } = await supabase
+    const { data: account, error } = await db
       .from('profiles').select('company, email').eq('email', email).maybeSingle()
     if (error) throw error
     if (account) await dispatch({ email, companyName: account.company || APP_NAME })
@@ -510,7 +560,7 @@ export const changePassword = async (req, res, next) => {
       return res.status(400).json({ message: 'Mot de passe actuel invalide.' })
     }
 
-    const { error: updateError } = await supabase.auth.admin.updateUserById(userId, {
+    const { error: updateError } = await db.auth.admin.updateUserById(userId, {
       password: newPassword
     })
 

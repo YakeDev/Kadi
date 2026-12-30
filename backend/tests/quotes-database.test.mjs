@@ -13,9 +13,9 @@ before(async()=>{
  create schema auth;create table auth.users(id uuid primary key,email text);
  create function auth.uid() returns uuid language sql stable as 'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
  grant usage on schema auth,public to anon,authenticated,service_role;grant execute on function auth.uid() to anon,authenticated;`)
- const paths=(await readdir(new URL('../../supabase/migrations/',import.meta.url))).sort()
+ const paths=(await readdir(new URL('../../database/migrations/',import.meta.url))).sort()
  for(const [index,path] of paths.entries()){
-  await db.exec(await readFile(new URL(`../../supabase/migrations/${path}`,import.meta.url),'utf8'))
+  await db.exec(await readFile(new URL(`../../database/migrations/${path}`,import.meta.url),'utf8'))
   if(index===0) await db.exec(`alter table invoices add column tax_rate numeric default 0;alter table invoices add column tax_amount numeric default 0;
   insert into auth.users values('${actor}','a@example.invalid'),('${otherActor}','b@example.invalid');
   insert into tenants(id,name) values('${tenant}','A'),('${otherTenant}','B');

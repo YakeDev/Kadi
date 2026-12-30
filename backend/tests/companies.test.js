@@ -14,7 +14,7 @@ beforeEach(async () => {
     from: vi.fn(() => membershipQuery(role)),
     rpc: vi.fn(async () => ({ data: null, error: null }))
   }
-  vi.doMock('../models/supabaseClient.js', () => ({ supabase: database, createAuthClient: () => database }))
+  vi.doMock('../models/platform.js', () => ({ db: database, createAuthClient: () => database }))
   app = (await import('../app.js')).default
 })
 const send = (method, path) => request(app)[method](path).set('Authorization', 'Bearer token')

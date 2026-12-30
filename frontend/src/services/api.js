@@ -32,7 +32,7 @@ api.interceptors.request.use(
       const company = getActiveCompany()
       if (company && config.headers) config.headers['X-Kadi-Tenant'] = company
     } catch (error) {
-      console.warn('Impossible de récupérer la session Supabase courante.', error)
+      console.warn('Impossible de récupérer la session courante.', error)
     }
     return config
   },

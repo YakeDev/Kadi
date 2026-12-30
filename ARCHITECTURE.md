@@ -3,8 +3,17 @@
 ```
 frontend/   React + Vite + Tailwind ; même code pour le web et le pilote Android (Capacitor)
 backend/    API Express : seule autorisée à écrire les données métier
-supabase/   migrations SQL : tables, sécurité par ligne, fonctions et déclencheurs
+database/   bootstrap et migrations SQL : tables, sécurité par ligne, fonctions, déclencheurs
+deploy/     images Docker et nginx du VPS
 ```
+
+## Services
+
+Le navigateur ne parle qu’à l’API. L’API accède aux données métier par PostgREST (interne, rôle `service_role`), aux comptes par une connexion PostgreSQL directe (schéma `auth`, jamais exposé) et range les logos sur disque, lus par des liens signés temporaires.
+
+## Sessions
+
+Mot de passe haché avec bcrypt ; jeton d’accès d’une heure, vérifié à chaque requête contre la session en base ; jeton de renouvellement à usage unique (une minute de tolérance entre onglets), valable 30 jours. Liens email à usage unique, une heure.
 
 ## Comptes et entreprises
 

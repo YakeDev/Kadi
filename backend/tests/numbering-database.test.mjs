@@ -16,7 +16,7 @@ before(async () => {
     create schema auth; create table auth.users(id uuid primary key, email text);
     create function auth.uid() returns uuid language sql stable as 'select nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid';
     grant usage on schema auth, public to anon, authenticated, service_role;`)
-  const directory = new URL('../../supabase/migrations/', import.meta.url)
+  const directory = new URL('../../database/migrations/', import.meta.url)
   for (const [index, file] of (await readdir(directory)).sort().entries()) {
     await db.exec(await readFile(new URL(file, directory), 'utf8'))
     if (index === 0) await db.exec('alter table invoices add column tax_rate numeric default 0; alter table invoices add column tax_amount numeric default 0;')

@@ -12,7 +12,7 @@ beforeEach(async () => {
     auth: { getUser: jest.fn().mockResolvedValue({ data: { user: { id: 'user-1', email: 'one@example.com' } }, error: null }) },
     from: jest.fn(() => profileQuery), rpc: jest.fn()
   }
-  await jest.doMock('../models/supabaseClient.js', () => ({ supabase: database }))
+  await jest.doMock('../models/platform.js', () => ({ db: database }))
   ;({ requireAuth } = await import('../middleware/requireAuth.js'))
 })
 const response = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn() })

@@ -1,5 +1,5 @@
 import { sanitizeProductPayload } from '../utils/validation.js'
-import { supabase } from '../models/supabaseClient.js'
+import { db } from '../models/platform.js'
 import { getPaginationParams, buildPaginationMeta } from '../utils/pagination.js'
 import { orContains } from '../utils/search.js'
 
@@ -11,7 +11,7 @@ export const listProducts = async (req, res, next) => {
     const { search, type, active } = req.query
     const { page, pageSize, from, to } = getPaginationParams(req.query)
 
-    let query = supabase.from(TABLE_NAME).select('*', { count: 'exact' }).eq('tenant_id', tenantId)
+    let query = db.from(TABLE_NAME).select('*', { count: 'exact' }).eq('tenant_id', tenantId)
 
     if (type && ITEM_TYPES.includes(type.toLowerCase())) {
       query = query.eq('item_type', type.toLowerCase())
@@ -51,7 +51,7 @@ export const createProduct = async (req, res, next) => {
       return res.status(400).json({ message: 'Le nom de l’article est obligatoire.' })
     }
 
-    const { data, error } = await supabase.from(TABLE_NAME).insert(payload).select().single()
+    const { data, error } = await db.from(TABLE_NAME).insert(payload).select().single()
     if (error) throw error
     res.status(201).json(data)
   } catch (error) {
@@ -69,7 +69,7 @@ export const updateProduct = async (req, res, next) => {
       return res.status(400).json({ message: 'Aucune donnée à mettre à jour.' })
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from(TABLE_NAME)
       .update(payload)
       .eq('id', id)
@@ -88,7 +88,7 @@ export const deleteProduct = async (req, res, next) => {
   try {
     const { id } = req.params
     const tenantId = req.tenantId
-    const { error } = await supabase.from(TABLE_NAME).delete().eq('id', id).eq('tenant_id', tenantId)
+    const { error } = await db.from(TABLE_NAME).delete().eq('id', id).eq('tenant_id', tenantId)
     if (error) throw error
     res.status(204).send()
   } catch (error) {
