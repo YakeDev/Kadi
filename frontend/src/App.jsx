@@ -19,6 +19,7 @@ const Company = lazy(() => import('./pages/Company.jsx'))
 const PlatformAdmin = lazy(() => import('./pages/PlatformAdmin.jsx'))
 const Team = lazy(() => import('./pages/Team.jsx'))
 const DataPage = lazy(() => import('./pages/DataPage.jsx'))
+const Help = lazy(() => import('./pages/Help.jsx'))
 
 const Loading = () => <p className='p-6 text-center text-[var(--text-muted)]'>Chargement en cours…</p>
 
@@ -96,6 +97,7 @@ const App = () => {
           }
         />
         <Route path='/donnees' element={<ProtectedLayout><DataPage /></ProtectedLayout>} />
+        <Route path='/aide' element={<ProtectedLayout><Help /></ProtectedLayout>} />
         <Route path='/equipe' element={<ProtectedLayout><Team /></ProtectedLayout>} />
         <Route
           path='/clients'

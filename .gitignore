@@ -41,3 +41,7 @@ supabase/.temp
 *.keystore
 *.jks
 frontend/android/local.properties
+
+# Local previews of generated documents
+*preview*.pdf
+logs.txt

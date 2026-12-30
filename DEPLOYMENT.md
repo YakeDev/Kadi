@@ -1,158 +1,50 @@
-# DEPLOYMENT.md – Guide de déploiement du projet KADI
+# Déploiement de Kadi
 
-Ce document explique comment **déployer KADI** (frontend, backend et base de données) sur des plateformes cloud gratuites et stables : **Vercel**, **Render** et **Supabase**.
+Frontend sur Vercel, API sur Render, base, authentification et stockage sur Supabase. Toujours répéter la procédure sur un **environnement de test** avant la production.
 
----
+## 1. Avant de commencer
 
-## Vue d’ensemble
+- Faire une sauvegarde de la base **et vérifier qu’elle se restaure**.
+- Exporter le schéma actuel et la liste des migrations déjà appliquées.
+- Voir [SUPABASE.md](SUPABASE.md) pour le cas d’un projet existant.
 
-| Composant  | Plateforme | Rôle |
-|-------------|-------------|------|
-| Frontend (React/Vite) | **Vercel** | Hébergement de l’interface web (HTTPS, CDN) |
-| Backend (Node.js/Express) | **Render** | Hébergement de l’API REST (PDF, IA, CRUD) |
-| Base de données | **Supabase** | Authentification, stockage et politiques RLS |
+## 2. Migrations, dans cet ordre
 
----
+| Fichier (`supabase/migrations/`) | Contenu |
+|---|---|
+| `20261022064406_initial_schema` | schéma initial (projet vide uniquement) |
+| `20261022064416_production_hardening` | protections et immutabilité |
+| `20261024234736_partial_payments` | versements |
+| `20261025045018_invoice_discounts` | remises |
+| `20261025074053_quotes_conversion` | devis |
+| `20261025085402_client_identifiers` | identifiants clients |
+| `20261025111428_platform_admin` | administration |
+| `20261030180000_invoice_pdf_templates` | modèles PDF |
+| `20261230090000_companies_and_teams` | entreprises, rôles, invitations |
+| `20261230100000_numbering_history_credit_notes` | numérotation, historique, avoirs |
+| `20261230110000_individuals` | particuliers |
 
-## Prérequis
+Les trois dernières vont avec la version actuelle du serveur et du site. La migration `companies_and_teams` recopie l’identité de chaque entreprise depuis le profil le plus ancien : **contrôler ensuite** les entreprises sans profil et les comptes sans entreprise.
 
-- Compte **Vercel** (https://vercel.com)
-- Compte **Render** (https://render.com)
-- Compte **Supabase** (https://supabase.com)
-- **Clé OpenAI** (pour GPT-5)
+```sql
+select t.id, t.name from tenants t left join memberships m on m.tenant_id = t.id where m.user_id is null;
+select id, email from profiles where tenant_id is null;
+```
 
----
+La migration de numérotation renomme les brouillons `FAC-…` en `BRO-…` ; les numéros déjà émis ne changent pas.
 
-## 1. Déploiement Supabase
+## 3. API (Render)
 
-1. Créer un **nouveau projet Supabase**.
-2. Exécuter le script SQL contenu dans **SUPABASE.md** pour créer les tables.
-3. Activer la **Row Level Security (RLS)**.
-4. Copier les **clés d’API** :
-   - `service_role` → pour le backend (dans `.env`)
-   - `anon_key` → pour le frontend (dans `.env.local`)
-5. Copier l’URL Supabase du projet (`https://xyzcompany.supabase.co`).
+Répertoire `backend`, installation `npm ci --omit=dev`, démarrage `npm start`, Node 22. Variables : voir `backend/.env.example`. Obligatoires en production : clés Supabase, `ALLOWED_ORIGINS`, `APP_URL`, `TRUST_PROXY` adapté au proxy réel. Pour les emails (confirmation, invitations, factures) : `RESEND_API_KEY` + `MAIL_FROM`, ou les variables SMTP, avec SPF, DKIM et DMARC sur le domaine.
 
----
+## 4. Site (Vercel)
 
-## 2. Déploiement du Backend sur Render
+Répertoire `frontend`, build `npm run build`, sortie `dist`. Variables : voir `frontend/.env.example`.
 
-1. Aller sur [Render.com > New > Web Service](https://render.com).
-2. Connecter le dépôt GitHub (`Kadi`).
-3. Choisir le dossier `/backend`.
-4. Configurer les variables d’environnement :
-   ```env
-   SUPABASE_URL=...
-   SUPABASE_KEY=...        # clé service role
-   OPENAI_API_KEY=...
-   ALLOWED_ORIGINS=https://kadi.vercel.app
-   PORT=4000
-   ```
-5. Commande de build : `npm install`
-6. Commande de lancement : `npm start`
-7. Noter l’URL de déploiement (ex: `https://kadi-api.onrender.com`).
+## 5. Vérifications après mise en ligne
 
-### Vérifier le backend
-Ouvrir : `https://kadi-api.onrender.com/api/health` → doit renvoyer `{ "status": "ok" }`
+Avec deux comptes et deux entreprises réels : `/api/health` ; isolation entre entreprises ; invitation puis acceptation ; rôle lecture seule ; émission (numéro `FAC-année-0001`) ; versement et reçu ; avoir ; envoi par email ; export CSV ; logo visible par un collègue ; anciennes factures inchangées.
 
----
+## Retour en arrière
 
-## 3. Déploiement du Frontend sur Vercel
-
-1. Aller sur [Vercel.com > New Project](https://vercel.com/new).
-2. Importer le dépôt GitHub (`Kadi`).
-3. Sélectionner le dossier `/frontend`.
-4. Ajouter les variables d’environnement :
-   ```env
-   VITE_SUPABASE_URL=https://xyzcompany.supabase.co
-   VITE_SUPABASE_ANON_KEY=...
-   VITE_BACKEND_URL=https://kadi-api.onrender.com
-   ```
-5. Lancer le build (`npm run build`).
-
-### Vérifier le frontend
-L’application doit être accessible à l’adresse :  
-`https://kadi.vercel.app`
-
----
-
-## 4. Connexion Frontend ↔ Backend
-
-- Le frontend utilise un **proxy Vite** ou un appel direct à `VITE_BACKEND_URL`.
-- Les requêtes incluent automatiquement le **Bearer token Supabase**.
-- Assurez-vous que la variable `ALLOWED_ORIGINS` du backend inclut l’URL Vercel (pour CORS).
-
----
-
-## 5. Variables d’environnement récapitulatives
-
-| Fichier | Variable | Description |
-|----------|-----------|--------------|
-| `.env` (backend) | `SUPABASE_URL` | URL du projet Supabase |
-|  | `SUPABASE_KEY` | Clé service role (serveur uniquement) |
-|  | `OPENAI_API_KEY` | Clé API GPT‑5 |
-|  | `ALLOWED_ORIGINS` | Domaine(s) du frontend autorisés pour CORS (obligatoire en production) |
-|  | `JSON_BODY_LIMIT` | Taille max du body JSON backend (`2mb` par défaut) |
-|  | `AUTH_RATE_LIMIT_MAX` | Nombre max de requêtes sensibles auth par fenêtre |
-|  | `AUTH_RATE_LIMIT_WINDOW_MS` | Fenêtre du rate limit auth en millisecondes |
-|  | `AI_RATE_LIMIT_MAX` | Nombre max d’appels IA par fenêtre et par utilisateur |
-|  | `AI_RATE_LIMIT_WINDOW_MS` | Fenêtre du rate limit IA en millisecondes |
-|  | `PDF_RATE_LIMIT_MAX` | Nombre max de téléchargements PDF par fenêtre |
-|  | `PDF_RATE_LIMIT_WINDOW_MS` | Fenêtre du rate limit PDF en millisecondes |
-|  | `APP_NAME` | Nom affiché dans les emails (ex: Kadi) |
-|  | `APP_URL` | URL publique de l’app (ex: https://kadi.app) |
-|  | `OPENAI_REQUEST_TIMEOUT_MS` | Timeout max d’un appel OpenAI |
-|  | `OPENAI_PROMPT_MAX_CHARS` | Taille max du prompt IA |
-|  | `TRUST_PROXY` | Active la confiance proxy si le backend est derrière un reverse proxy |
-|  | `EMAIL_REDIRECT_URL` | URL de redirection après confirmation (ex: https://app.kadi.app/login) |
-|  | `SMTP_HOST` | Serveur SMTP pour l’envoi d’emails |
-|  | `SMTP_PORT` | Port SMTP (465 pour SSL, 587 pour TLS) |
-|  | `SMTP_USER` | Identifiant SMTP |
-|  | `SMTP_PASS` | Mot de passe/API key SMTP |
-|  | `MAIL_FROM` | Email expéditeur affiché (ex: hello@kadi.app) |
-|  | `MAIL_FROM_NAME` | Nom expéditeur (ex: Équipe Kadi) |
-| `.env.local` (frontend) | `VITE_SUPABASE_URL` | URL publique Supabase |
-|  | `VITE_SUPABASE_ANON_KEY` | Clé anonyme Supabase |
-|  | `VITE_BACKEND_URL` | URL Render du backend |
-|  | `VITE_APP_NAME` | Nom marketing affiché (ex: Kadi) |
-|  | `VITE_APP_TAGLINE` | Baseline courte |
-|  | `VITE_APP_LOGO` | URL logo application (hébergé) |
-|  | `VITE_SUPABASE_LOGO_BUCKET` | Bucket Storage pour les logos |
-
----
-
-## 6. Optimisations post‑déploiement
-
-- **Monitoring Render :** activez les logs pour suivre les erreurs serveur.
-- **Monitoring Supabase :** utilisez l’onglet “Logs” pour observer les requêtes SQL et policies RLS.
-- **Sécurité :**
-  - N’exposez jamais la `service_role_key` côté frontend.
-  - Limitez les origines CORS à votre domaine Vercel.
-- **Performance :**
-  - Utilisez `npm ci` au lieu de `npm install` pour des builds reproductibles.
-  - Activez la mise en cache automatique des assets sur Vercel.
-
----
-
-## 7. Déploiement alternatif (optionnel)
-
-- **Docker Compose** : configuration possible pour un hébergement unifié (API + Front).
-- **Railway.app** : alternative à Render avec meilleure latence.
-- **Supabase Self‑hosted** : possible via Docker, pour usage interne.
-
----
-
-## Résumé rapide
-
-| Étape | Plateforme | Commande clé |
-|-------|-------------|---------------|
-| 1 Créer la base | Supabase | Exécuter le SQL de `SUPABASE.md` |
-| 2 Déployer API | Render | `npm start` |
-| 3 Déployer Front | Vercel | `npm run build` |
-| 4 Configurer CORS | Backend | `ALLOWED_ORIGINS=https://kadi.vercel.app` |
-| 5 Vérifier | URL Render/Vercel | `/api/health` + interface frontend |
-
----
-
-**Auteur :** Eric Kay (@EricayStudio)  
-**Dernière mise à jour :** Octobre 2025
+Les migrations sont additives mais la numérotation et les rôles ne se « défont » pas proprement : en cas de problème, restaurer la sauvegarde et redéployer la version précédente.

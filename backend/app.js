@@ -149,7 +149,9 @@ app.options('*', cors(corsOptions))
 // Temporary mitigation for GHSA-27r3-jxmh-p828 (body-parser compressed-body DoS).
 // KADI's API accepts uncompressed JSON; rejecting Content-Encoding avoids the vulnerable inflater.
 app.use(express.json({ limit: jsonBodyLimit, strict: true, inflate: false }))
-app.use(morgan('tiny'))
+// Query strings can carry a client's name or email typed in a search: never log them.
+morgan.token('path', (req) => req.originalUrl.split('?')[0])
+app.use(morgan(':method :path :status :res[content-length] - :response-time ms'))
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'kadi-backend', time: new Date().toISOString() })
@@ -171,11 +173,10 @@ app.use((error, req, res, next) => {
   const { status, message } = buildErrorResponse(error)
   const logPayload = {
     method: req.method,
-    path: req.originalUrl,
+    path: req.originalUrl.split('?')[0],
     status,
     code: error?.code,
     constraint: error?.constraint,
-    details: error?.details,
     originalMessage: error?.message
   }
 

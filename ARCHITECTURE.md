@@ -1,170 +1,29 @@
-# ARCHITECTURE.md – Structure technique du projet KADI
-
-Ce document décrit la **structure complète** du projet KADI, ses **dossiers principaux**, et la **logique de communication** entre les différentes couches (Frontend, Backend, Supabase, et OpenAI).
-
----
-
-## Vue d’ensemble
-
-KADI suit une architecture **MERN simplifiée** (React + Node.js/Express + Supabase) organisée autour de deux dossiers principaux :
+# Architecture
 
 ```
-kadi/
-├── frontend/     → Interface utilisateur (React, Vite, TailwindCSS)
-└── backend/      → API REST (Node.js, Express, Supabase, OpenAI)
+frontend/   React + Vite + Tailwind ; même code pour le web et le pilote Android (Capacitor)
+backend/    API Express : seule autorisée à écrire les données métier
+supabase/   migrations SQL : tables, sécurité par ligne, fonctions et déclencheurs
 ```
 
-- **Frontend** : assure l’expérience utilisateur, la navigation, la saisie et la visualisation des factures.  
-- **Backend** : traite les requêtes API, gère les données via Supabase et la génération IA/PDF.  
-- **Supabase** : stocke toutes les entités (utilisateurs, clients, produits, factures).  
-- **OpenAI GPT‑5** : génère des factures automatiquement à partir d’un texte libre.
+## Comptes et entreprises
 
----
+- `tenants` : une entreprise (ou un particulier, `account_type`) et son identité.
+- `memberships` : compte + entreprise + rôle (`owner`, `manager`, `viewer`).
+- `invitations` : adresse invitée, rôle, expiration à 14 jours ; acceptée uniquement par cette adresse confirmée.
+- `profiles` : conservé pour compatibilité ; ses colonnes d’identité ne sont plus lues.
 
-## FRONTEND – React + Vite + TailwindCSS
+Chaque requête passe par `middleware/requireAuth.js` : jeton vérifié, entreprise choisie parmi les appartenances du compte, lecture seule bloquée pour les écritures.
 
-**Dossier :** `/frontend`
+## Documents
 
-### Structure
-```
-frontend/
-├── index.html
-├── package.json
-├── tailwind.config.js
-├── postcss.config.js
-└── src/
-    ├── App.jsx
-    ├── main.jsx
-    ├── index.css
-    ├── components/
-    │   ├── Navbar.jsx
-    │   ├── InvoiceForm.jsx
-    │   ├── InvoiceList.jsx
-    ├── hooks/
-    │   └── useAuth.jsx
-    ├── pages/
-    │   ├── Login.jsx
-    │   ├── Dashboard.jsx
-    │   ├── Clients.jsx
-    │   ├── Facture.jsx
-    └── services/
-        ├── api.js
-        └── supabase.js
-```
+- Brouillon : numéro provisoire `BRO-…`, modifiable, supprimable.
+- Émission : la base attribue `FAC-année-n`, le serveur fige client, émetteur et logo (`client_snapshot`, `issuer_snapshot`).
+- Versements : journal `invoice_payments` ; le statut est calculé par déclencheur.
+- Annulation : colonnes d’avoir sur la facture (`AV-année-n`), uniquement sans versement actif.
 
-### Rôle des principaux éléments
-- **App.jsx** : point d’entrée principal avec le routing.
-- **components/** : éléments réutilisables (navbar, formulaires, listes).
-- **pages/** : vues principales du site (Login, Dashboard, Facture, etc.).
-- **hooks/useAuth.jsx** : gestion de l’authentification et du contexte utilisateur.
-- **services/api.js** : gestion centralisée des appels API backend.
-- **services/supabase.js** : configuration du client Supabase (auth + stockage).
+Les règles qui protègent l’argent et l’historique sont appliquées **dans la base** (déclencheurs `guard_kadi_*`, fonctions `*_kadi_*`), pas seulement dans l’API.
 
-### Flux utilisateur
-1. L’utilisateur se connecte via Supabase (email/mot de passe).
-2. Le token JWT est stocké et utilisé pour chaque appel à l’API backend.
-3. Les pages Dashboard, Clients et Facture affichent les données liées au tenant de l’utilisateur.
+## Tests
 
----
-
-## BACKEND – Node.js + Express
-
-**Dossier :** `/backend`
-
-### Structure
-```
-backend/
-├── package.json
-├── server.js
-├── .env (exemple)
-├── models/
-│   └── supabaseClient.js
-├── controllers/
-│   ├── authController.js
-│   ├── clientController.js
-│   ├── productController.js
-│   ├── invoiceController.js
-│   └── aiController.js
-└── routes/
-    ├── auth.js
-    ├── clients.js
-    ├── products.js
-    ├── invoices.js
-    └── ai.js
-```
-
-### Logique générale
-- **server.js** : initialise le serveur Express, gère le CORS, le parsing JSON et la configuration des routes.
-- **controllers/** : contiennent la logique métier (authentification, création client, génération IA, etc.).
-- **routes/** : définissent les endpoints REST et appellent les contrôleurs correspondants.
-- **supabaseClient.js** : établit la connexion sécurisée à Supabase (clé service role).
-
-### Middleware
-- Vérification du **token JWT** envoyé par le frontend.
-- Contrôle du **tenant_id** pour isoler les données par utilisateur.
-
-### Génération IA et PDF
-- `/api/ai/facture` : envoie un texte libre à GPT‑5 → renvoie un objet JSON structuré de facture.
-- `/api/invoices/pdf/:id` : génère un PDF stylisé via **pdfkit** à partir des données de facture.
-
----
-
-## SUPABASE – Base de données et Auth
-
-Supabase gère :
-- **Authentification** : via email/password.
-- **Stockage** : tables `tenants`, `profiles`, `clients`, `products`, `invoices`.
-- **RLS (Row Level Security)** : garantit que chaque utilisateur ne voit que ses propres données.
-
- Détails complets dans **SUPABASE.md** (tables SQL + policies).
-
----
-
-## OPENAI – Génération IA de facture
-
-- Utilise **GPT‑5 Codex** pour interpréter un texte libre (ex : « Facture pour Jean Dupont, 3 produits A à 10 USD ») et produire une structure JSON exploitable.
-- Le backend transforme cette structure en une facture enregistrée dans Supabase.
-
-Exemple d’appel interne :
-```js
-POST /api/ai/facture
-{
-  "prompt": "Facture pour Jean Dupont, 2 sacs de riz à 25 USD et 1 huile à 10 USD"
-}
-```
-Réponse :
-```json
-{
-  "client": "Jean Dupont",
-  "items": [
-    { "name": "Sac de riz", "quantity": 2, "unit_price": 25 },
-    { "name": "Huile", "quantity": 1, "unit_price": 10 }
-  ],
-  "total": 60
-}
-```
-
----
-
-## Flux global de données
-
-1. **Frontend (React)** → requêtes utilisateur (login, création facture...)
-2. **Backend (Express)** → vérifie le token et le tenant
-3. **Supabase** → stockage et récupération des données
-4. **OpenAI GPT‑5** → génération automatique d’une facture à partir d’un texte
-5. **Backend → Frontend** → retour des données + génération PDF si demandé
-
----
-
-## Bonnes pratiques
-
-- Séparer strictement les environnements (`.env.local`, `.env.prod`)
-- Toujours valider les entrées utilisateur côté backend
-- Utiliser la dernière version stable des dépendances (`npm install --legacy-peer-deps` si conflit)
-- Conserver une structure claire pour faciliter la montée en version future
-
----
-
-**Auteur :** Eric Kay (@EricayStudio)  
-**Dernière mise à jour :** Octobre 2025
-
+Vitest (HTTP avec doubles), `node --test` sur les fichiers `.mjs` (PostgreSQL réel via PGlite avec toutes les migrations, et lecture des PDF produits), Vitest + Testing Library pour les écrans.

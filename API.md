@@ -378,3 +378,26 @@ Permet de vérifier l’état du backend.
 
 **Auteur :** Eric Kay (@EricayStudio)  
 **Dernière mise à jour :** Octobre 2025
+
+---
+
+## Entreprises, équipes et données
+
+Toutes les routes métier acceptent l’en-tête `X-Kadi-Tenant` pour choisir l’entreprise active (à défaut, la plus ancienne). Un membre en lecture seule reçoit `403` sur les écritures.
+
+| Route | Rôle | Effet |
+|---|---|---|
+| `GET /api/companies` · `POST /api/companies` | compte | lister, créer une entreprise |
+| `GET /api/companies/members` | membre | équipe (invitations visibles du propriétaire) |
+| `PATCH/DELETE /api/companies/members/:userId` | propriétaire (ou soi-même pour quitter) | rôle, retrait |
+| `POST/DELETE /api/companies/invitations` | propriétaire | inviter, annuler |
+| `GET /api/companies/invitations/mine` · `POST …/:id/accept` | compte confirmé | rejoindre |
+| `POST /api/invoices/:id/cancel` `{reason}` | gestionnaire | annuler par avoir |
+| `POST /api/invoices/:id/duplicate` | gestionnaire | nouveau brouillon |
+| `POST /api/invoices/:id/send` `{kind: "invoice"\|"reminder"}` | gestionnaire | email avec PDF |
+| `GET /api/invoices/pdf/:id?document=credit-note` | membre | PDF de l’avoir |
+| `GET /api/invoices/:id/payments/:paymentId/receipt` | membre | reçu PDF |
+| `DELETE /api/quotes/:id` | gestionnaire | supprimer un devis non converti |
+| `GET /api/data/export/{invoices,payments,clients}.csv` | membre | export (`?client_id=` pour un relevé) |
+| `POST /api/data/import/{clients,products}` `{csv}` | gestionnaire | import (500 lignes, tout ou rien) |
+| `GET /api/data/account` · `POST /api/data/account/delete` `{password}` | compte | export complet, suppression |

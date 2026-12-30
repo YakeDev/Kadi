@@ -1,5 +1,7 @@
 # Supabase — installation et migration de KADI
 
+La liste complète et à jour des migrations, avec leur ordre, est dans [DEPLOYMENT.md](DEPLOYMENT.md).
+
 Les changements SQL de cette branche sont préparés et testés localement. Ils n’ont pas été appliqués au Supabase de production. Ne pas déployer cette version du serveur avant sa migration.
 
 Le projet hébergé `kadi-db` a pu être inspecté le 22 octobre 2026. Le [contrôle de l'existant](docs/supabase-live-review.md) a révélé sept factures avec la devise `$` et une facture taxée. L'utilisateur a confirmé `$ = USD` et demandé uniquement USD/CDF : la migration normalise cette étiquette dans les en-têtes et lignes, sans conversion ni modification des prix, totaux ou taxes enregistrées. Les colonnes `tax_rate` et `tax_amount` sont conservées ou ajoutées si absentes ; la contrainte vérifie `total = sous-total + taxe`. Les paramètres fiscaux existants des profils restent inchangés.
