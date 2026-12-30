@@ -154,3 +154,11 @@ describe("Génération d'identifiant de facture", () => {
     expect(first).not.toBe(second)
   })
 })
+
+describe('Types de client', () => {
+  test('a client is a person or an organisation, nothing else', async () => {
+    const { sanitizeClientPayload } = await import('../utils/validation.js')
+    expect(sanitizeClientPayload({ company_name: 'Jeanne', client_type: 'person' }).client_type).toBe('person')
+    expect(() => sanitizeClientPayload({ company_name: 'X', client_type: 'admin' })).toThrow('Type de client invalide')
+  })
+})

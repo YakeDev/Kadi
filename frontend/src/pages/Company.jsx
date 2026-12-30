@@ -48,6 +48,7 @@ const Company = () => {
   const syncFormWithProfile = (data) => {
     if (!data) return
     setForm({
+      account_type: data.account_type ?? 'company',
       company: data.company ?? '',
       manager_name: data.manager_name ?? '',
       address: data.address ?? '',
@@ -120,6 +121,7 @@ const Company = () => {
     setIsSaving(true)
     try {
       const payload = {
+        account_type: form.account_type || undefined,
         company: trimOrNull(form.company) ?? '',
         manager_name: trimOrNull(form.manager_name),
         address: trimOrNull(form.address),
@@ -263,7 +265,13 @@ const Company = () => {
             <div className='flex justify-center md:justify-start md:pt-1'>{renderLogoUploader()}</div>
             <div className='grid gap-4 md:grid-cols-2'>
               <div className='flex flex-col gap-2 md:col-span-2'>
-                <label className='label' htmlFor='company-company'>Nom de l’entreprise</label>
+                <label className='label' htmlFor='company-account_type'>Type de compte</label>
+                <select id='company-account_type' name='account_type' value={form.account_type || 'company'} onChange={handleChange} className='input'>
+                  <option value='company'>Entreprise</option>
+                  <option value='freelance'>Indépendant</option>
+                  <option value='individual'>Particulier</option>
+                </select>
+                <label className='label' htmlFor='company-company'>{form.account_type === 'individual' ? 'Votre nom' : 'Nom de l’entreprise'}</label>
                 <input id='company-company' name='company' value={form.company} onChange={handleChange} className='input' required />
               </div>
               <div className='flex flex-col gap-2 md:col-span-2'>
@@ -352,7 +360,7 @@ const Company = () => {
           </div>
         </FormSection>
 
-        <FormSection
+        {form.account_type === 'individual' ? null : <FormSection
           title='Mentions légales (optionnel)'
           description='Ajoutez vos informations légales pour les faire apparaître sur vos documents.'
           icon={LinkIcon}
@@ -371,7 +379,7 @@ const Company = () => {
               <input id='company-national_id' name='national_id' value={form.national_id} onChange={handleChange} className='input' />
             </div>
           </div>
-        </FormSection>
+        </FormSection>}
 
         <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end'>
           <button type='button' onClick={() => syncFormWithProfile(profile)} className='btn-ghost justify-center'>

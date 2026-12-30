@@ -399,18 +399,14 @@ const Dashboard = () => {
           </div>
 
           {isNewAccount ? (
-            <section className='card space-y-2 border-dashed p-5'>
+            <section className='card space-y-3 border-dashed p-5'>
               <h2 className='text-lg'>Votre première facture vous attend</h2>
-              <p className='text-sm text-[var(--text-muted)]'>
-                Utilisez « Nouvelle facture » pour commencer. Vous pourrez
-                ajouter un client pendant la saisie.
-              </p>
-              <Link
-                to='/clients'
-                className='inline-block text-sm font-medium text-[var(--primary)]'
-              >
-                Gérer mes clients
-              </Link>
+              <ol className='list-decimal space-y-2 pl-5 text-sm'>
+                <li><Link to='/clients' className='font-medium text-[var(--primary)]'>Ajoutez un client</Link> — une entreprise ou un particulier.</li>
+                <li><Link to='/devis/nouveau' className='font-medium text-[var(--primary)]'>Préparez un devis</Link>, si votre client en demande un.</li>
+                <li><Link to='/factures/nouvelle' className='font-medium text-[var(--primary)]'>Créez votre première facture</Link> : vous la vérifiez, puis vous l’émettez.</li>
+              </ol>
+              <Link to='/entreprise' className='inline-block text-sm font-medium text-[var(--primary)]'>Ajouter mon logo et mes coordonnées</Link>
             </section>
           ) : isEmptyPeriod ? (
             <section className='card flex flex-wrap items-center justify-between gap-3 border-dashed p-5'>

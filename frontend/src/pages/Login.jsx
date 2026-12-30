@@ -37,6 +37,7 @@ const Steps = {
 }
 
 const COMPANY_INITIAL = {
+	account_type: 'company',
 	company: '',
 	manager_name: '',
 	address: '',
@@ -420,6 +421,7 @@ const Login = () => {
 		try {
 			const payload = {
 				email: accountForm.email.trim(),
+				account_type: companyForm.account_type,
 				password: accountForm.password,
 				company: trimmedCompany,
 				manager_name: trimOrNull(companyForm.manager_name),
@@ -879,7 +881,20 @@ const Login = () => {
 						</div>
 						<div className='grid gap-4 sm:grid-cols-1'>
 							<div className='flex flex-col gap-2'>
-								<label className='label'>Nom de l’entreprise</label>
+								<label className='label' htmlFor='signup-account_type'>Vous êtes</label>
+								<select
+									id='signup-account_type'
+									name='account_type'
+									value={companyForm.account_type}
+									onChange={handleCompanyChange}
+									className='input'>
+									<option value='company'>Une entreprise</option>
+									<option value='freelance'>Un indépendant</option>
+									<option value='individual'>Un particulier</option>
+								</select>
+							</div>
+							<div className='flex flex-col gap-2'>
+								<label className='label'>{companyForm.account_type === 'individual' ? 'Votre nom' : 'Nom de l’entreprise ou de l’activité'}</label>
 								<input
 									name='company'
 									value={companyForm.company}
@@ -946,8 +961,15 @@ const Login = () => {
 						<ArrowLeft className='mr-2 h-4 w-4' />
 						Retour
 					</button>
+					<button
+						type='button'
+						onClick={handleRegistrationSubmit}
+						disabled={isRegisterSubmitting || !companyForm.company.trim()}
+						className='btn-secondary justify-center'>
+						{isRegisterSubmitting ? 'Création du compte…' : 'Créer mon compte maintenant'}
+					</button>
 					<button type='submit' className='btn-primary justify-center'>
-						Étape suivante
+						Ajouter les mentions légales
 					</button>
 				</div>
 			</form>

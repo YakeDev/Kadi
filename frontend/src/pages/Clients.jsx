@@ -26,6 +26,7 @@ import { clientIdentifierFields } from '../constants/clientIdentifiers.js'
 import { useModalFocus } from '../hooks/useModalFocus.js'
 
 const initialState = {
+  client_type: 'company',
   company_name: '',
   contact_name: '',
   email: '',
@@ -163,6 +164,7 @@ const Clients = () => {
   const openEditClient = (client) => {
     setEditingClient({
       id: client.id,
+      client_type: client.client_type || 'company',
       company_name: client.company_name || '',
       contact_name: client.contact_name || '',
       email: client.email || '',
@@ -190,6 +192,7 @@ const Clients = () => {
     setIsUpdatingClient(true)
     try {
       await api.patch(`/clients/${editingClient.id}`, {
+        client_type: editingClient.client_type,
         company_name: editingClient.company_name,
         contact_name: editingClient.contact_name,
         email: editingClient.email,
@@ -227,7 +230,13 @@ const Clients = () => {
         icon={Building2}
       >
         <div className='flex flex-col gap-2'>
-          <label className='label' htmlFor={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client-company_name`}>Entreprise</label>
+          <label className='label' htmlFor={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client-client_type`}>Type de client</label>
+          <select id={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client-client_type`} name='client_type'
+            value={values.client_type} onChange={onChangeHandler} className='input'>
+            <option value='company'>Entreprise ou organisation</option>
+            <option value='person'>Particulier</option>
+          </select>
+          <label className='label' htmlFor={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client-company_name`}>{values.client_type === 'person' ? 'Nom complet' : 'Entreprise'}</label>
           <input id={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client-company_name`}
             name='company_name'
             value={values.company_name}
@@ -290,7 +299,7 @@ const Clients = () => {
           className='textarea textarea-compact min-h-[90px]'
         />
       </FormSection>
-      <ClientIdentifiers values={values} onChange={onChangeHandler} idPrefix={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client`} />
+      {values.client_type === 'person' ? null : <ClientIdentifiers values={values} onChange={onChangeHandler} idPrefix={`${onChangeHandler === handleChange ? 'new' : 'edit'}-client`} />}
     </div>
   )
 

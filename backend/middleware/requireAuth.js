@@ -35,10 +35,11 @@ export const requireUser = async (req, res, next) => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const COMPANY_FIELDS = ['tagline', 'logo_url', 'manager_name', 'address', 'city', 'state',
   'national_id', 'rccm', 'nif', 'phone', 'website']
-const COMPANY_COLUMNS = ['id', 'name', 'logo_owner_id', ...COMPANY_FIELDS].join(', ')
+const COMPANY_COLUMNS = ['id', 'name', 'logo_owner_id', 'account_type', ...COMPANY_FIELDS].join(', ')
 
 export const presentCompany = (tenant) => ({
   company: tenant.name ?? '',
+  account_type: tenant.account_type ?? 'company',
   logo_owner_id: tenant.logo_owner_id ?? null,
   ...Object.fromEntries(COMPANY_FIELDS.map((field) => [field, tenant[field] ?? (field === 'logo_url' ? null : '')]))
 })

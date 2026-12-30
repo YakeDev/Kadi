@@ -320,8 +320,16 @@ export const signup = async (req, res, next) => {
   }
 }
 
+const ACCOUNT_TYPES = ['individual', 'freelance', 'company']
+
 const companyUpdate = (fields, userId) => {
   const update = {}
+  if (fields.account_type != null) {
+    if (!ACCOUNT_TYPES.includes(fields.account_type)) {
+      throw Object.assign(new Error('Type de compte invalide.'), { status: 400 })
+    }
+    update.account_type = fields.account_type
+  }
   for (const field of PROFILE_OPTIONAL_FIELDS) {
     if (!(field in fields)) continue
     const value = fields[field]
@@ -342,7 +350,7 @@ const createCompany = async (userId, email, name) => {
   return data
 }
 
-const COMPANY_RETURN = ['name', 'logo_owner_id', ...PROFILE_OPTIONAL_FIELDS].join(', ')
+const COMPANY_RETURN = ['name', 'logo_owner_id', 'account_type', ...PROFILE_OPTIONAL_FIELDS].join(', ')
 
 const saveCompany = async (tenantId, update) => {
   const { data, error } = await supabase.from('tenants')
