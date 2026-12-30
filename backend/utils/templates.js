@@ -28,12 +28,16 @@ const buttonStyles = `
   text-decoration: none;
 `
 
+// Every value typed by a user is escaped before it enters an HTML email.
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+
 export const emailVerificationTemplate = ({ verificationUrl, companyName }) => ({
   subject: `Confirmez votre email pour ${appName}`,
   html: `
     <div style="${baseStyles}">
       <div style="${cardStyles}">
-        <h1 style="font-size: 24px; margin-bottom: 12px;">Bienvenue ${companyName ? `chez ${companyName}` : ''} 👋</h1>
+        <h1 style="font-size: 24px; margin-bottom: 12px;">Bienvenue ${companyName ? `chez ${escapeHtml(companyName)}` : ''} 👋</h1>
         <p style="margin: 0 0 16px 0; font-size: 16px;">
           Merci d'avoir créé un compte sur <strong>${appName}</strong>. Pour finaliser votre inscription, confirmez votre adresse email.
         </p>
@@ -67,7 +71,7 @@ export const passwordResetTemplate = ({ resetUrl, companyName }) => ({
   html: `
     <div style="${baseStyles}">
       <div style="${cardStyles}">
-        <h1 style="font-size: 24px; margin-bottom: 12px;">Bonjour${companyName ? ` ${companyName}` : ''} 👋</h1>
+        <h1 style="font-size: 24px; margin-bottom: 12px;">Bonjour${companyName ? ` ${escapeHtml(companyName)}` : ''} 👋</h1>
         <p style="margin: 0 0 16px 0; font-size: 16px;">
           Nous avons reçu une demande de réinitialisation de mot de passe pour votre compte <strong>${appName}</strong>.
         </p>

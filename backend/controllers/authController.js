@@ -102,13 +102,8 @@ const decodeBase64Logo = (value, fallbackExtension = '') => {
   }
 }
 
-const uploadLogoForUser = async (userId, base64Content, originalFilename = '') => {
-  const hasExtension = originalFilename.includes('.')
-  const filenameWithoutExt = hasExtension ? originalFilename.replace(/\.[^/.]+$/, '') : originalFilename
-  const providedExtension = hasExtension ? originalFilename.split('.').pop() : ''
-  const safeName = sanitizePathSegment(filenameWithoutExt) || 'logo'
-  const decoded = decodeBase64Logo(base64Content, providedExtension)
-  const buffer = await normalizeLogoImage(decoded.buffer)
+const uploadLogoForUser = async (userId, buffer, originalFilename = '') => {
+  const safeName = sanitizePathSegment(originalFilename.replace(/\.[^/.]+$/, '')) || 'logo'
   const mimeType = 'image/png'
   const extension = 'png'
 
@@ -224,13 +219,31 @@ const dispatchPasswordResetEmail = async ({ email, companyName }) => {
   return { sent: Boolean(result?.sent), resetUrl, mailer: result }
 }
 
+const validateProfileInput = ({ company, ...fields }) => {
+  if (company != null && (typeof company !== 'string' || company.length > 160)) {
+    throw Object.assign(new Error('Nom d’entreprise invalide (160 caractères max).'), { status: 400 })
+  }
+  for (const field of PROFILE_OPTIONAL_FIELDS) {
+    const value = fields[field]
+    if (field !== 'logo_url' && value != null && (typeof value !== 'string' || value.length > 500)) {
+      throw Object.assign(new Error(`Le champ ${field} est invalide (500 caractères max).`), { status: 400 })
+    }
+  }
+}
+
 export const signup = async (req, res, next) => {
+  let createdUserId = null
   try {
     const { email, password, company, logo_file: logoFile, logo_filename: logoFilename, ...rest } = req.body
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
         typeof password !== 'string' || password.length < 8 || password.length > 128) {
       return res.status(400).json({ message: 'Email valide et mot de passe de 8 à 128 caractères requis.' })
     }
+
+    validateProfileInput({ company, ...rest })
+    const logoBytes = logoFile
+      ? await normalizeLogoImage(decodeBase64Logo(logoFile, String(logoFilename || '').split('.').pop()).buffer)
+      : null
 
     const { data, error } = await supabase.auth.admin.createUser({
       email,
@@ -246,6 +259,8 @@ export const signup = async (req, res, next) => {
       throw error
     }
 
+    createdUserId = data.user.id
+
     const sanitizedRest = {}
     for (const [key, value] of Object.entries(rest)) {
       if (value === undefined) continue
@@ -253,8 +268,8 @@ export const signup = async (req, res, next) => {
     }
 
     let uploadedLogoUrl = null
-    if (logoFile) {
-      uploadedLogoUrl = await uploadLogoForUser(data.user.id, logoFile, logoFilename || 'logo.png')
+    if (logoBytes) {
+      uploadedLogoUrl = await uploadLogoForUser(data.user.id, logoBytes, logoFilename || 'logo.png')
       sanitizedRest.logo_url = uploadedLogoUrl
     }
 
@@ -266,6 +281,7 @@ export const signup = async (req, res, next) => {
     }
 
     const profileData = await createProfileInternal(profilePayload)
+    createdUserId = null
     const serializedProfile = await serializeProfile(
       profileData,
       profileData?.company || company || APP_NAME,
@@ -302,6 +318,12 @@ export const signup = async (req, res, next) => {
       message: verificationMessage
     })
   } catch (error) {
+    if (createdUserId) {
+      // Without this the address stays taken by an account that cannot sign in.
+      const { error: cleanupError } = await supabase.auth.admin.deleteUser(createdUserId)
+        .catch((failure) => ({ error: failure }))
+      if (cleanupError) console.error('[Auth] Compte incomplet à supprimer', createdUserId, cleanupError.message)
+    }
     next(error)
   }
 }
@@ -486,85 +508,33 @@ export const getProfile = async (req, res, next) => {
   }
 }
 
-export const resendVerificationEmail = async (req, res, next) => {
+const MAIL_UNAVAILABLE = 'L’envoi d’emails est temporairement indisponible. Réessayez plus tard.'
+
+// The answer never depends on whether the account exists: the email is sent
+// after responding, so neither the text nor the duration reveals a customer.
+const sendAccountEmail = (dispatch, sentMessage) => async (req, res, next) => {
   try {
-    const email = req.body?.email?.trim()?.toLowerCase()
-    if (!email) {
-      return res.status(400).json({ message: 'Adresse email requise.' })
-    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+    if (!email) return res.status(400).json({ message: 'Adresse email requise.' })
+    if (!isMailConfigured()) return res.status(503).json({ message: MAIL_UNAVAILABLE })
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('company, email')
-      .eq('email', email)
-      .maybeSingle()
+    res.json({ message: sentMessage })
 
-    if (profileError) throw profileError
-
-    if (!profile) {
-      return res.status(200).json({
-        emailVerificationSent: false,
-        message: 'Si un compte existe pour cette adresse, un email vient de vous être envoyé.'
-      })
-    }
-
-    const result = await dispatchVerificationEmail({
-      email,
-      companyName: profile.company || APP_NAME
-    })
-
-    const verificationMessage = result.sent
-      ? 'Un nouvel email de confirmation vous a été envoyé.'
-      : result.reason === 'transporter_not_configured'
-        ? "La confirmation par email est temporairement indisponible. Réessayez plus tard."
-        : "Impossible d'envoyer l'email de confirmation pour le moment."
-
-    res.json({
-      emailVerificationSent: Boolean(result.sent),
-      message: verificationMessage
-    })
+    const { data: account, error } = await supabase
+      .from('profiles').select('company, email').eq('email', email).maybeSingle()
+    if (error) throw error
+    if (account) await dispatch({ email, companyName: account.company || APP_NAME })
   } catch (error) {
-    next(error)
+    if (res.headersSent) console.warn('[Auth] Email de compte non envoyé', error?.message)
+    else next(error)
   }
 }
 
-export const requestPasswordReset = async (req, res, next) => {
-  try {
-    const email = req.body?.email?.trim()?.toLowerCase()
-    if (!email) {
-      return res.status(400).json({ message: 'Adresse email requise.' })
-    }
+export const resendVerificationEmail = sendAccountEmail(dispatchVerificationEmail,
+  'Si un compte existe pour cette adresse, un email de confirmation vient de vous être envoyé.')
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('company, email')
-      .eq('email', email)
-      .maybeSingle()
-
-    if (profileError) throw profileError
-
-    if (!profile) {
-      return res.status(200).json({
-        resetEmailSent: false,
-        message: 'Si un compte existe pour cette adresse, un email de réinitialisation vient de vous être envoyé.'
-      })
-    }
-
-    const result = await dispatchPasswordResetEmail({
-      email,
-      companyName: profile.company || APP_NAME
-    })
-
-    res.json({
-      resetEmailSent: Boolean(result.sent),
-      message: result.sent
-        ? 'Un email de réinitialisation vient de vous être envoyé.'
-        : "Impossible d'envoyer le lien de réinitialisation pour le moment."
-    })
-  } catch (error) {
-    next(error)
-  }
-}
+export const requestPasswordReset = sendAccountEmail(dispatchPasswordResetEmail,
+  'Si un compte existe pour cette adresse, un email de réinitialisation vient de vous être envoyé.')
 
 export const changePassword = async (req, res, next) => {
   try {

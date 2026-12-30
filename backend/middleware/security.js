@@ -7,12 +7,28 @@ const parseNumber = (value, fallback) => {
 
 const buildUserScopedKey = (req) => req.user?.id || req.tenantId || req.ip || 'anonymous'
 
-export const authRateLimit = createRateLimiter({
-  name: 'auth',
-  windowMs: parseNumber(process.env.AUTH_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
-  max: parseNumber(process.env.AUTH_RATE_LIMIT_MAX, 10),
-  message: 'Trop de tentatives sensibles. Réessayez dans quelques minutes.'
-})
+const authWindowMs = parseNumber(process.env.AUTH_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000)
+const authMessage = 'Trop de tentatives sensibles. Réessayez dans quelques minutes.'
+const emailOf = (req) => typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : ''
+
+// The tight quota follows the targeted account, so that visitors sharing one
+// address (mobile networks, or a proxy) do not lock each other out. A wider
+// per-address quota still bounds mass attempts.
+export const authRateLimit = [
+  createRateLimiter({
+    name: 'auth-address',
+    windowMs: authWindowMs,
+    max: parseNumber(process.env.AUTH_RATE_LIMIT_IP_MAX, 100),
+    message: authMessage
+  }),
+  createRateLimiter({
+    name: 'auth',
+    windowMs: authWindowMs,
+    max: parseNumber(process.env.AUTH_RATE_LIMIT_MAX, 10),
+    message: authMessage,
+    keyGenerator: (req) => req.user?.id || `${req.ip}|${emailOf(req)}`
+  })
+]
 
 export const aiRateLimit = createRateLimiter({
   name: 'ai',

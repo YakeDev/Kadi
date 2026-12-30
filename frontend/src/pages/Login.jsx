@@ -285,8 +285,8 @@ const Login = () => {
 				setLoginErrors({ email: 'Veuillez indiquer une adresse email valide.' })
 				return
 			}
-			const trimmedPassword = loginForm.password.trim()
-			if (!trimmedPassword) {
+			// The password is sent exactly as typed, like at registration.
+			if (!loginForm.password) {
 				setLoginErrors((prev) => ({
 					...prev,
 					password: 'Veuillez saisir votre mot de passe.',
@@ -294,7 +294,7 @@ const Login = () => {
 				return
 			}
 
-			await login({ email: trimmedEmail, password: trimmedPassword })
+			await login({ email: trimmedEmail, password: loginForm.password })
 			toast.success('Bienvenue sur Kadi ✨', { icon: '🙌' })
 			setLoginForm({ email: '', password: '' })
 			setLoginErrors({})
