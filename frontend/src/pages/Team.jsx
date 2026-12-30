@@ -73,7 +73,7 @@ const Team = () => {
       </header>
       <PendingInvitations />
       {failed ? <button type='button' className='btn-secondary min-h-11' onClick={load}>Réessayer</button> : null}
-      {team ? <section aria-label='Membres' className='card space-y-3'>
+      {team ? <section aria-label='Membres' className='card p-4 space-y-3'>
         <h2 className='text-lg font-semibold'>Membres</h2>
         <p className='text-xs text-[var(--text-muted)]'>Le gestionnaire crée et encaisse. La lecture seule consulte sans rien modifier. Seul le propriétaire gère l’équipe et l’identité de l’entreprise.</p>
         {team.members.map((member) => {
@@ -90,7 +90,7 @@ const Team = () => {
           </div>
         })}
       </section> : null}
-      {isOwner ? <form onSubmit={invite} className='card space-y-3'>
+      {isOwner ? <form onSubmit={invite} className='card p-4 space-y-3'>
         <h2 className='text-lg font-semibold'>Inviter une personne</h2>
         <label htmlFor='invite-email' className='label'>Adresse email</label>
         <input id='invite-email' type='email' className='input' required value={email} onChange={(event) => setEmail(event.target.value)} />

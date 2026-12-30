@@ -45,8 +45,8 @@ const DataPage = () => {
   return (
     <div className='space-y-5'>
       <h1 className='text-2xl font-semibold'>Mes données</h1>
-      {isNativeAndroid() ? <p className='card text-sm'>Les exports et imports de fichiers se font depuis la version web de Kadi.</p> : <>
-        <section aria-label='Exports' className='card space-y-3'>
+      {isNativeAndroid() ? <p className='card p-4 text-sm'>Les exports et imports de fichiers se font depuis la version web de Kadi.</p> : <>
+        <section aria-label='Exports' className='card p-4 space-y-3'>
           <h2 className='text-lg font-semibold'>Exporter (Excel / CSV)</h2>
           <div className='flex flex-wrap gap-3'>
             {exportsList.map(([kind, label]) => <button key={kind} type='button' className='btn-secondary min-h-11' disabled={busy}
@@ -55,7 +55,7 @@ const DataPage = () => {
               onClick={() => run(() => downloadFile('/data/account', 'kadi-donnees.json'))}>Toutes mes données (JSON)</button>
           </div>
         </section>
-        {profile?.role === 'viewer' ? null : <section aria-label='Imports' className='card space-y-4'>
+        {profile?.role === 'viewer' ? null : <section aria-label='Imports' className='card p-4 space-y-4'>
           <h2 className='text-lg font-semibold'>Importer depuis un fichier CSV</h2>
           <p className='text-sm text-[var(--text-muted)]'>500 lignes maximum. Si une ligne est invalide, rien n’est importé.</p>
           {importsList.map(([kind, label, columns]) => <label key={kind} className='block text-sm font-medium'>
@@ -65,7 +65,7 @@ const DataPage = () => {
           </label>)}
         </section>}
       </>}
-      <section aria-label='Suppression du compte' className='card space-y-3'>
+      <section aria-label='Suppression du compte' className='card p-4 space-y-3'>
         <h2 className='text-lg font-semibold text-red-800'>Supprimer mon compte</h2>
         <p className='text-sm text-[var(--text-muted)]'>Votre accès est supprimé. Les factures et pièces comptables des entreprises sont conservées.</p>
         <label htmlFor='delete-password' className='label'>Votre mot de passe</label>

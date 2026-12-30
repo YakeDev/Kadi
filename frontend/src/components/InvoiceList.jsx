@@ -493,7 +493,12 @@ const InvoiceList = ({ refreshKey, onCreate, onEdit, canCreate = true }) => {
                     </td>
                     <td data-label='Actions' className='px-4 py-3 text-right'>
                       <div className='flex flex-wrap items-center justify-end gap-2'>
-                        {invoiceActions(invoice)}
+                        {invoice.status === 'draft' ? invoiceActions(invoice) : (
+                          <details className='text-right'>
+                            <summary className='btn-ghost inline-flex cursor-pointer text-xs font-semibold'>Autres actions</summary>
+                            <div className='mt-2 flex flex-wrap justify-end gap-2'>{invoiceActions(invoice)}</div>
+                          </details>
+                        )}
                     {invoice.status !== 'draft' && !invoice.cancelled_at ? <button type='button' onClick={() => setPaymentInvoice(invoice)} aria-label={`Versements de la facture ${invoice.invoice_number}`} className='btn-ghost text-xs font-semibold'><Wallet className='h-4 w-4' />Versements</button> : null}
                     <button
                       type='button'

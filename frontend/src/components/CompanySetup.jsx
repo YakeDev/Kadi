@@ -26,7 +26,7 @@ export const PendingInvitations = () => {
   }
   if (!invitations.length) return null
   return (
-    <section aria-label='Invitations reçues' className='card space-y-3'>
+    <section aria-label='Invitations reçues' className='card p-4 space-y-3'>
       <h2 className='text-lg font-semibold'>Invitations reçues</h2>
       {invitations.map((invitation) => (
         <div key={invitation.id} className='flex flex-wrap items-center justify-between gap-3'>
@@ -54,7 +54,7 @@ export const CreateCompanyForm = ({ title }) => {
     }
   }
   return (
-    <form onSubmit={submit} className='card space-y-3'>
+    <form onSubmit={submit} className='card p-4 space-y-3'>
       <h2 className='text-lg font-semibold'>{title}</h2>
       <label htmlFor='new-company-name' className='label'>Nom de l’entreprise ou de l’activité</label>
       <input id='new-company-name' className='input' maxLength={160} required value={name} onChange={(event) => setName(event.target.value)} />
