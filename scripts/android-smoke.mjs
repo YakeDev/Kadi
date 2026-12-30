@@ -248,6 +248,7 @@ try {
     const responses = {
       "/api/auth/profile": fixtureProfile,
       "/api/platform/session": { is_super_admin: false },
+      "/api/companies": [],
       "/api/clients": paginated([fixtureClient]),
       "/api/quotes": paginated([]),
       "/api/products": paginated([]),
